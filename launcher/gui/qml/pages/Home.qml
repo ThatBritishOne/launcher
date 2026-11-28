@@ -12,9 +12,7 @@ Item {
     signal showSettings()
     signal showMods()
     ColumnLayout {
-        width: Math.min(parent.width, 1320)
-        height: parent.height
-        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.fill: parent
         spacing: 16
         RowLayout {
             Layout.fillWidth: true
@@ -29,9 +27,8 @@ Item {
             Layout.fillWidth: true
             id: hero
             objectName: "homeHero"
-            Layout.preferredHeight: Math.max(250, Math.min(420, width * 0.4))
+            Layout.fillHeight: true
             Layout.minimumHeight: 240
-            Layout.maximumHeight: 420
             color: Theme.surface
             radius: Theme.radius
             clip: true
@@ -52,11 +49,12 @@ Item {
                 anchors.fill: parent
                 gradient: Gradient { GradientStop { position: 0; color: "#00101215" } GradientStop { position: 0.4; color: "#10101215" } GradientStop { position: 1; color: "#ed101215" } }
             }
-            Row {
+            RowLayout {
+                objectName: "heroControls"
                 anchors { top: parent.top; right: parent.right; margins: 18 }
                 spacing: 10
-                SelectInput { width: 155; implicitHeight: 30; font.pixelSize: 12; model: launcher.homeMapNames; currentIndex: launcher.homeMapIds.indexOf(launcher.homeMap); onActivated: launcher.homeMap = launcher.homeMapIds[currentIndex]; Accessible.name: qsTr("Home background map") }
-                ActionButton { text: home.animated ? qsTr("Pause scene") : qsTr("Animate scene"); visible: scene.visible && heroMotionAllowed; implicitHeight: 28; font.pixelSize: 11; onClicked: home.animated = !home.animated }
+                SelectInput { objectName: "heroMapSelector"; Layout.preferredWidth: 155; Layout.preferredHeight: 32; Layout.alignment: Qt.AlignVCenter; font.pixelSize: 12; model: launcher.homeMapNames; currentIndex: launcher.homeMapIds.indexOf(launcher.homeMap); onActivated: launcher.homeMap = launcher.homeMapIds[currentIndex]; Accessible.name: qsTr("Home background map") }
+                ActionButton { objectName: "heroPauseButton"; text: home.animated ? qsTr("Pause scene") : qsTr("Animate scene"); visible: scene.visible && heroMotionAllowed; Layout.preferredWidth: 110; Layout.preferredHeight: 32; Layout.alignment: Qt.AlignVCenter; font.pixelSize: 12; onClicked: home.animated = !home.animated }
             }
             ColumnLayout {
                 anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 30 }
@@ -95,12 +93,11 @@ Item {
                 }
                 RowLayout {
                     Layout.fillWidth: true
-                    Label { text: launcher.activeMod ? qsTr("Mod: %1").arg(launcher.activeMod) : qsTr("Mods disabled"); textFormat: Text.PlainText; color: launcher.activeMod ? Theme.accent : Theme.muted; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight }
+                    Label { text: launcher.activeMod ? qsTr("Mod: %1").arg(launcher.activeModName) : qsTr("Mods disabled"); textFormat: Text.PlainText; color: launcher.activeMod ? Theme.accent : Theme.muted; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight }
                     ActionButton { text: qsTr("Manage mods"); implicitHeight: 28; font.pixelSize: 11; onClicked: home.showMods() }
                 }
             }
         }
-        Item { Layout.fillHeight: true; Layout.minimumHeight: 0 }
         RowLayout {
             Layout.fillWidth: true
             Label { text: qsTr("BUILT FOR THE COMMUNITY"); color: Theme.muted; font.pixelSize: 10; font.letterSpacing: 2 }

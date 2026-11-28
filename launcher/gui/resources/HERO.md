@@ -33,12 +33,14 @@ python launcher/gui/tools/sync-hero.py --resources-only
 After building, run with `--hero-smoke-test` on a graphics-capable Windows Qt
 platform. Set `IW4X_MAP_CAPTURE` to an absolute image filename to capture only
 the map view, without UI overlays. The check also supports `--compact` and
-`--large` for resize validation. Set `IW4X_GUI_SCREENSHOT` to capture the full
+`--large`, `--qhd`, `--ultrawide` and `--portrait` for resize validation. Set `IW4X_GUI_SCREENSHOT` to capture the full
 window. It rejects Qt's non-3D software scene graph. `--hero-smoke-test`
 accepts `--hero-map=mp_terminal` to choose a map and `--cycle-maps` to exercise live switching through all 16 scenes. The existing `--smoke-test` can still validate the static fallback using `QT_QUICK_BACKEND=software`.
 
-The background is capped at 420 logical pixels high, and the Home content at
-1320 logical pixels wide. The logo never scales with the window. Animation is
+Home fills the available content width, and the scene takes the height remaining
+after the header, client card and footer, with a 240-pixel minimum. The logo,
+text and controls keep their normal sizes. The scene render target is capped at
+2560 pixels wide to bound GPU cost on large displays. Animation is
 capped at approximately 30 updates per second, pauses off Home, when inactive
 or when a backend operation is busy, and can be paused from the hero itself.
 Windows' client-area animation preference is respected. `--no-3d` forces the

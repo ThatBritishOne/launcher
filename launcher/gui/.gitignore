@@ -13,3 +13,7 @@ launch-probe.exe.dlls/
 launch-probe
 
 launcher-maps.rcc
+
+remote-catalog-test.exe
+remote-catalog-test.exe.dlls/
+remote-catalog-test

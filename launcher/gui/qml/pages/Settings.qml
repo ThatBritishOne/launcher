@@ -45,6 +45,18 @@ ColumnLayout {
                 }
             }
             Card {
+                Layout.fillWidth: true; implicitHeight: catalogueSettings.implicitHeight + 40
+                ColumnLayout {
+                    id: catalogueSettings
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 20 }
+                    spacing: 10
+                    Label { text: qsTr("Mod catalogue"); color: Theme.text; font.pixelSize: 18; font.weight: Font.DemiBold }
+                    Label { text: qsTr("Raw HTTPS JSON URL from your mod repository. Catalogue changes appear without a launcher update."); color: Theme.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                    Input { text: launcher.modCatalogueUrl; placeholderText: qsTr("https://raw.githubusercontent.com/owner/iw4x-mod-catalogue/main/catalog.json"); Layout.fillWidth: true; font.pixelSize: 12; enabled: !launcher.busy && !launcher.modCatalogueLoading; onEditingFinished: launcher.modCatalogueUrl = text; Accessible.name: qsTr("Mod catalogue URL") }
+                    Label { text: launcher.modCatalogueStatus; textFormat: Text.PlainText; color: Theme.muted; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                }
+            }
+            Card {
                 Layout.fillWidth: true; implicitHeight: preferences.implicitHeight + 40
                 ColumnLayout {
                     id: preferences

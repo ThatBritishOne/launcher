@@ -176,3 +176,134 @@ Session tests exercise discovery, per-installation persistence, removed mods,
 busy-state guards and actual native probe launches with enabled/disabled mods
 and server Join. `--smoke-test --mods-fixture` renders the populated Mods page
 using temporary files and isolated preferences.
+
+## Optional camo configurator
+
+Repository ownership: this launcher contains only the generic installer,
+configuration UI and tests. Camo assets, package metadata and pack-building tools
+belong in `iw4x-mod-catalogue`; no third-party camo textures belong in this repo.
+
+Install a `kind: camo-library` package from the Catalogue, then choose Configure
+to open its separate configuration window. Browse all 72 camos and assign any
+one to each of the eight stock slots. Close IW4x before pressing Apply, then
+start it again to use those choices through normal Create a Class. No custom
+IW4x client, server scripts or additional in-game menu is installed. Unlock
+requirements remain in effect. Shared camo slots can change other weapons on
+the local screen; other players continue to see the normal server camo.
+
+Configure offers complete theme presets derived from each group's source-slot
+metadata, followed by individual overrides. It shows the original stock slot
+beside the planned replacement and names the currently applied camo separately.
+Preset and individual selections remain drafts until Apply; the UI identifies
+custom mixes and unapplied changes. Applying or restoring updates the baseline.
+Original previews are read only from `main/*.iwd` in the selected game install.
+A bounded IWI decoder supports common bitmap and DXT1/3/5 version-8 textures.
+Missing or unsupported originals show an explicit unavailable-preview message.
+Original slot thumbnails remain in memory and game files are not modified.
+
+**Preview** opens a separate native 3D window with the exact MW2 UMP45 body,
+original UVs and base texture. Drag to rotate, scroll to zoom, or reset the view.
+Changing the selected camo or slot updates this preview without applying files.
+Slot changes replace the native texture data binding to invalidate the renderer's
+GPU cache. The preview uses brighter neutral lights and offers a brightness slider.
+The weapon assets are embedded in the launcher, so no installed weapon files,
+exporter or one-time extraction are required. Texture upload uses native
+QQuick3DTextureData. Paint coverage and detail scale come from the original
+material; lighting is an approximation. The window is unavailable with the
+software-rendering fallback. Asset provenance and redistribution considerations
+are documented in `resources/weapon/README.md`; game assets are separate from
+the launcher's source licence.
+
+`--weapon-preview-smoke-test --mods-fixture --weapon-library=<library.iwd>`
+checks the bundled model with an empty game fixture and isolated settings.
+`IW4X_GUI_SCREENSHOT` records the rendered weapon and its composited texture.
+Add `--weapon-cycle-test` to check rendered changes across all eight slots and
+an individual override while the same preview window remains open.
+
+
+The library is an optional download kept in `camo-packs/<folder>/library.iwd`,
+outside the game's search path. Installing it alone changes no game textures.
+PNG thumbnails are read from that package; no camo assets are embedded in the
+launcher. Configure builds one archive at `userraw/zz_launcher_camo_selection.iwd`
+containing sixteen chosen IWI textures and an internal ownership/checksum
+receipt. The archive is replaced atomically with QSaveFile. Reopening Configure
+restores saved choices from that receipt. Restore originals removes only that
+verified archive. Uninstalling the active library restores its applied textures.
+Unknown/modified files, links and existing loose textures are preserved.
+
+The existing installation lock serialises Apply/Restore against updates, and
+running-game checks require users to close IW4x first. The launcher does not
+terminate or automatically restart a running game. Changing the selected game
+directory closes Configure. Stock client and full-mod selection are unchanged.
+Other replacement IWDs and server assets can affect texture precedence.
+
+Catalogue schema 2 supports `kind: camo-library` with a single `library.iwd`
+download. The embedded `iw4x/camos/library.json` manifest has stable IDs, eight
+defaults and per-image checksums. Its allowlisted contents are validated before
+installation; executable files and scripts are rejected. Library updates use
+uninstall/reinstall. Old experimental fixed-set archives are detected and kept
+unchanged; move them aside before applying a new configuration.
+
+Prepare a combined optional pack using `tools/import_camos.py`, followed by
+`tools/prepare_camo_library.py`, from iw4x-mod-catalogue. These third-party assets
+have not been publicly uploaded. Real IW4x testing is still required to confirm
+Create a Class previews, appearance and server compatibility.
+
+## Managed mod updates
+
+Catalogue entries with a different available version show Update. The launcher
+downloads and verifies the new files before changing the installed folder.
+Updates preserve the enabled selection and carry forward user-added files.
+Edited or missing managed files, links and conflicts with user-added files block
+the update and leave the installed version unchanged. Retired package files are
+removed only when they still match the installed receipt.
+
+Replacement is staged beside the mod. A recovery record is written before the
+old directory is renamed to a unique backup. Promotion failure restores the
+backup immediately when possible. On restart, or when selecting an installation,
+an interrupted replacement with a missing destination restores the previous
+folder before the saved mod selection is resolved. Uncertain recovery copies
+and staging directories are preserved and their locations are reported. A
+successful update removes its unchanged backup and recovery record.
+
+Tests cover verified replacement, removed files, user-added settings, edited-file
+and checksum failures, file conflicts, interrupted directory swaps, startup
+recovery and preservation of the active mod selection.
+
+## Portable Windows test builds
+
+After building and testing the matching MinGW configuration:
+
+```powershell
+. ./dev.ps1
+./launcher/gui/tools/package-windows.ps1
+```
+
+The script writes a timestamped directory, ZIP and SHA-256 file under
+`artifacts/portable/`. It deploys Qt QML/plugins and compiler runtime libraries,
+materialises the backend's private DLL assembly, includes the offline map pack,
+and collects licence notices and SDK software bills of materials. The archive
+contains independent files rather than build-directory links. BUILD-INFO.json
+records the source revision and whether the checkout contained local changes.
+
+Create desktop shortcut.cmd creates an optional shortcut using the executable's
+icon and IW4x.Launcher taskbar identity. It does not register the game protocol
+or modify Steam shortcuts. Packaging does not publish or upload a release.
+
+See PORTABLE-TESTING.md for runtime and separate-machine verification.
+
+For setup EXEs, Linux AppImages and the GitHub Actions release workflow, see
+[RELEASING.md](RELEASING.md). macOS uses the Windows build through
+[Wineskin/CrossOver](MACOS-WINESKIN.md). Wine is detected at startup and uses
+software rendering automatically; `--no-3d` explicitly selects that fallback.
+
+To verify the actual ZIP after packaging, run:
+
+```powershell
+./launcher/gui/tools/test-portable-windows.ps1 -Archive <path-to-zip>
+```
+
+It verifies the SHA-256, extracts into a fresh path containing spaces, removes
+development paths from the environment, audits loaded Qt/backend DLL locations,
+renders native 3D and the Windows software fallback, and checks the shortcut
+icon and taskbar identity. It leaves the extracted copy and logs for review.

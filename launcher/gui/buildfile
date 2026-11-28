@@ -1,7 +1,7 @@
 # Copyright (c) the IW4x authors (see the AUTHORS file).
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-./: doc{README.md} file{resources.qrc hero.qrc} qml/file{**} resources/file{**} tools/file{*}
+./: doc{README.md PORTABLE-TESTING.md RELEASING.md MACOS-WINESKIN.md} file{resources.qrc hero.qrc} qml/file{**} resources/file{**} tools/file{*}
 
 if $config.launcher.gui
 {
@@ -12,11 +12,19 @@ if ($qt == [null])
 
 # Use the SDK tools directly: build2 0.18 does not ship the qt module.
 # All generated files live in out_base, never in the source tree.
-moc = $qt/bin/exe{moc}
-rcc = $qt/bin/exe{rcc}
+if ($cxx.target.class == 'windows')
+{
+  moc = $qt/bin/exe{moc}
+  rcc = $qt/bin/exe{rcc}
+}
+else
+{
+  moc = $qt/libexec/exe{moc}
+  rcc = $qt/libexec/exe{rcc}
+}
 
 ./: exe{iw4x-launcher-gui}
-exe{iw4x-launcher-gui}: cxx{main controller moc_controller server-browser moc_server-browser hero-map moc_hero-map qrc_resources} \
+exe{iw4x-launcher-gui}: cxx{main launcher-shortcut controller moc_controller server-browser moc_server-browser hero-map moc_hero-map mod-catalog remote-catalog camo-library camo-preview camo-configurator moc_camo-configurator weapon-preview moc_weapon-preview qrc_resources} \
                        hxx{controller server-browser hero-map} ../launcher/liba{launcher}
 
 ./: exe{server-browser-test}
@@ -25,9 +33,28 @@ exe{server-browser-test}: test = true
 exe{server-browser-test}: install = false
 
 ./: exe{session-test}
-exe{session-test}: cxx{session-test controller moc_controller} hxx{controller} ../launcher/liba{launcher}
+exe{session-test}: cxx{session-test controller moc_controller mod-catalog remote-catalog camo-library camo-preview camo-configurator moc_camo-configurator weapon-preview moc_weapon-preview} hxx{controller} ../launcher/liba{launcher}
 exe{session-test}: test = true
 exe{session-test}: install = false
+
+./: exe{remote-catalog-test}
+exe{remote-catalog-test}: cxx{remote-catalog-test remote-catalog mod-catalog camo-library} hxx{remote-catalog mod-catalog}
+exe{remote-catalog-test}: test = true
+exe{remote-catalog-test}: install = false
+
+import camo_miniz = libminiz%lib{miniz}
+
+exe{iw4x-launcher-gui session-test remote-catalog-test}: $camo_miniz
+
+./: exe{camo-library-test}
+exe{camo-library-test}: cxx{camo-library-test camo-library} $camo_miniz
+exe{camo-library-test}: test = true
+exe{camo-library-test}: install = false
+
+./: exe{camo-preview-test}
+exe{camo-preview-test}: cxx{camo-preview-test camo-preview} $camo_miniz
+exe{camo-preview-test}: test = true
+exe{camo-preview-test}: install = false
 
 ./: exe{launch-probe}
 exe{launch-probe}: cxx{launch-probe}
@@ -71,6 +98,12 @@ cxx{moc_controller}: hxx{controller} $moc
   $path($<[1]) -I $src_base -o $path($>) $path($<[0])
 }}
 
+cxx{moc_camo-configurator}: hxx{camo-configurator} $moc
+{{
+  diag moc ($<[0]) -> $>
+  $path($<[1]) -I $src_base -o $path($>) $path($<[0])
+}}
+
 cxx{moc_server-browser}: hxx{server-browser} $moc
 {{
   diag moc ($<[0]) -> $>
@@ -92,10 +125,16 @@ file{launcher-maps.rcc}: file{hero.qrc} $rcc resources/highrise/file{**} resourc
   $path($<[1]) --binary --name launcher_maps -o $path($>) $path($<[0])
 }}
 
-cxx{qrc_resources}: file{resources.qrc} $rcc resources/file{launcher.ico highrise-fallback.jpg} qml/file{**} \
+cxx{qrc_resources}: file{resources.qrc} $rcc resources/file{launcher.ico highrise-fallback.jpg} resources/weapon/file{**} qml/file{**} \
   ../launcher/shortcut/artwork/file{x86-hero.png x86-logo.png x86-icon.png}
 {{
   diag rcc ($<[0]) -> $>
   $path($<[1]) --name launcher_gui -o $path($>) $path($<[0])
 }}
 }
+
+cxx{moc_weapon-preview}: hxx{weapon-preview} $moc
+{{
+  diag moc ($<[0]) -> $>
+  $path($<[1]) -I $src_base -o $path($>) $path($<[0])
+}}

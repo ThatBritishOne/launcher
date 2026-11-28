@@ -15,7 +15,7 @@ View3D {
     readonly property vector3d sunlight: vector(shot.sun ? shot.sun.dir : null)
     readonly property vector3d sunColor: shot.sun && grade.sunTint ? Qt.vector3d(shot.sun.color[0] * grade.sunTint[0], shot.sun.color[1] * grade.sunTint[1], shot.sun.color[2] * grade.sunTint[2]) : Qt.vector3d(1, 1, 1)
     camera: camera
-    explicitTextureWidth: Math.min(1600, Math.ceil(width * Math.min(Screen.devicePixelRatio, 1.5)))
+    explicitTextureWidth: Math.min(2560, Math.ceil(width * Math.min(Screen.devicePixelRatio, 1.5)))
     explicitTextureHeight: Math.ceil(explicitTextureWidth * height / Math.max(1, width))
     environment: SceneEnvironment {
         backgroundMode: SceneEnvironment.Color

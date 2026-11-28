@@ -120,6 +120,7 @@ ApplicationWindow {
         function onOperationStarted() { window.page = 2 }
         function onAttentionNeeded(message) { operationDialog.message = message; operationDialog.open() }
     }
+    CamoWindow {}
     // Native resize operations retain window-manager snapping and scaling.
     Repeater {
         model: [Qt.TopEdge, Qt.BottomEdge, Qt.LeftEdge, Qt.RightEdge,

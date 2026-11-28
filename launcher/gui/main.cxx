@@ -3,6 +3,7 @@
 #include "controller.hxx"
 #include "server-browser.hxx"
 #include "hero-map.hxx"
+#include "launcher-shortcut.hxx"
 #include <QGuiApplication>
 #include <QIcon>
 #include <QFile>
@@ -22,6 +23,7 @@
 #include <launcher/launcher-utility.hxx>
 #include <cstdio>
 #include <cstdlib>
+#include <string_view>
 #ifdef _WIN32
 #  include <windows.h>
 #  include <shobjidl.h>
@@ -41,16 +43,36 @@ int main (int argc, char* argv[])
   // Give the taskbar a stable identity independent of the development shell.
   SetCurrentProcessExplicitAppUserModelID (L"IW4x.Launcher");
 #endif
+  bool softwareScene (false);
+  for (int i (1); i < argc; ++i) if (std::string_view (argv[i]) == "--no-3d") softwareScene = true;
+#ifdef _WIN32
+  // Wine/CrossOver can launch the game without a working D3D11 Qt renderer.
+  const auto ntdll (GetModuleHandleW (L"ntdll.dll"));
+  const bool wine (ntdll && GetProcAddress (ntdll, "wine_get_version"));
+  if (wine && !qEnvironmentVariableIsSet ("QT_QUICK_BACKEND")) softwareScene = true;
+#endif
+  if (softwareScene) qputenv ("QT_QUICK_BACKEND", "software");
   QGuiApplication app (argc, argv);
   app.setApplicationName ("IW4x Launcher");
   app.setOrganizationName ("IW4x");
-  app.setWindowIcon (QIcon ("qrc:/artwork/launcher.ico"));
+  app.setWindowIcon (QIcon (":/artwork/launcher.ico"));
   QQuickStyle::setStyle ("Basic");
+  if (app.arguments ().contains ("--create-desktop-shortcut"))
+  {
+    QString path (QStandardPaths::writableLocation (QStandardPaths::DesktopLocation) + "/IW4x Launcher.lnk");
+    for (const auto& argument: app.arguments ())
+      if (argument.startsWith ("--shortcut-output=")) path = argument.mid (18);
+    try {createLauncherShortcut (path, app.applicationFilePath ()); return 0;}
+    catch (const std::exception& e) {qWarning () << e.what (); return 1;}
+  }
   // Render checks must never read or overwrite normal user preferences.
   std::unique_ptr<QTemporaryDir> smokeSettings;
   const bool smoke (app.arguments ().contains ("--smoke-test") ||
+                    app.arguments ().contains ("--camo-configure-smoke-test") ||
+                    app.arguments ().contains ("--weapon-preview-smoke-test") ||
                     app.arguments ().contains ("--server-smoke-test") ||
                     app.arguments ().contains ("--hero-smoke-test"));
+  if (smoke && (app.windowIcon ().isNull () || app.windowIcon ().pixmap (32, 32).isNull ())) return 13;
   if (smoke)
   {
     smokeSettings = std::make_unique<QTemporaryDir> ();
@@ -70,6 +92,8 @@ int main (int argc, char* argv[])
     catch (const std::exception& error) {qWarning () << "Cannot open backend log:" << error.what ();}
   }
   LauncherController controller;
+  // Render checks use only local fixtures unless a catalogue URL is supplied.
+  if (smoke) controller.setModCatalogueUrl ({});
   if (smoke && app.arguments ().contains ("--mods-fixture"))
   {
     const QString root (smokeSettings->path () + "/game");
@@ -81,6 +105,8 @@ int main (int argc, char* argv[])
     controller.inspectDirectory (QUrl::fromLocalFile (root));
     controller.setActiveMod ("Example mod");
   }
+  if (smoke) for (const auto& argument: app.arguments ())
+    if (argument.startsWith ("--catalogue-url=")) controller.setModCatalogueUrl (argument.mid (16));
   ServerBrowser servers;
   QResource::registerResource (QCoreApplication::applicationDirPath () + "/launcher-maps.rcc");
   if (smoke) for (const auto& argument: app.arguments ())
@@ -91,6 +117,7 @@ int main (int argc, char* argv[])
   QObject::connect (&servers, &ServerBrowser::joinRequested, &controller, &LauncherController::joinServer);
   QQmlApplicationEngine engine;
   engine.rootContext ()->setContextProperty ("launcher", &controller);
+  engine.rootContext ()->setContextProperty ("camoConfigurator", controller.camoConfigurator ());
   engine.rootContext ()->setContextProperty ("serverBrowser", &servers);
   engine.rootContext ()->setContextProperty ("heroMap", &heroMap);
   engine.rootContext ()->setContextProperty ("hero3dAvailable", qEnvironmentVariable ("QT_QUICK_BACKEND") != "software" && !app.arguments ().contains ("--no-3d"));
@@ -109,11 +136,163 @@ int main (int argc, char* argv[])
     return 1;
   if (auto* graphicsWindow = qobject_cast<QQuickWindow*> (engine.rootObjects ().first ()))
   {
+    graphicsWindow->setIcon (app.windowIcon ());
     QObject::connect (graphicsWindow, &QQuickWindow::sceneGraphInitialized, &app, [&, graphicsWindow]
     {
       if (!QSGRendererInterface::isApiRhiBased (graphicsWindow->rendererInterface ()->graphicsApi ()))
         engine.rootContext ()->setContextProperty ("hero3dAvailable", false);
     }, Qt::QueuedConnection);
+  }
+
+  if (app.arguments ().contains ("--weapon-preview-smoke-test"))
+  {
+    QString game, library;
+    for (const auto& argument: app.arguments ())
+    {
+      if (argument.startsWith ("--weapon-game=")) game = argument.mid (14);
+      if (argument.startsWith ("--weapon-library=")) library = argument.mid (17);
+    }
+    if (library.isEmpty ()) return 40;
+    if (game.isEmpty ()) game = smokeSettings->path () + "/game";
+    auto* model (controller.camoConfigurator ());
+    try {model->open (game, library); model->previewWeapon (0);}
+    catch (const std::exception& e) {qWarning () << e.what (); return 41;}
+    auto* weapon (qobject_cast<WeaponPreview*> (model->weaponPreview ()));
+    auto* poll (new QTimer (&app)); poll->start (100);
+    QObject::connect (poll, &QTimer::timeout, &app, [&, poll, weapon]
+    {
+      if (!weapon->ready ()) {qWarning () << weapon->message (); app.exit (42); return;}
+      poll->stop ();
+      QTimer::singleShot (2000, &app, [&, weapon]
+      {
+        QQuickWindow* preview (nullptr);
+        for (auto* w: QGuiApplication::allWindows ())
+          if (w->objectName () == "camoWeaponWindow") preview = qobject_cast<QQuickWindow*> (w);
+        if (!preview || !QSGRendererInterface::isApiRhiBased (preview->rendererInterface ()->graphicsApi ())) {app.exit (43); return;}
+        const auto frame (preview->grabWindow ());
+        const auto texture (QImage::fromData (QByteArray::fromBase64 (weapon->texture ().section (',', 1).toLatin1 ())));
+        const QString texturePath (qEnvironmentVariable ("IW4X_GUI_SCREENSHOT"));
+        if (!texturePath.isEmpty ()) texture.save (texturePath + ".texture.png");
+        const QString path (qEnvironmentVariable ("IW4X_GUI_SCREENSHOT"));
+        if (frame.isNull () || (!path.isEmpty () && !frame.save (path))) {app.exit (44); return;}
+        int visiblePixels (0);
+        for (int y (frame.height () / 4); y < frame.height () * 3 / 4; ++y)
+          for (int x (frame.width () / 4); x < frame.width () * 3 / 4; ++x)
+          {
+            const auto pixel (frame.pixelColor (x, y));
+            if (pixel.lightness () > 55) ++visiblePixels;
+          }
+        if (visiblePixels < 1000) {app.exit (46); return;}
+        if (app.arguments ().contains ("--weapon-cycle-test"))
+        {
+          QQuickWindow* configuration (nullptr);
+          for (auto* w: QGuiApplication::allWindows ())
+            if (w->objectName () == "camoConfigurationWindow") configuration = qobject_cast<QQuickWindow*> (w);
+          if (!configuration) {app.exit (47); return;}
+          auto previousFrame (std::make_shared<QImage> (frame));
+          auto previousTexture (std::make_shared<QString> (weapon->texture ()));
+          auto slot (std::make_shared<int> (1));
+          auto* cycle (new QTimer (&app));
+          configuration->setProperty ("selectedSlot", 1);
+          QObject::connect (cycle, &QTimer::timeout, &app,
+            [&, weapon, preview, configuration, previousFrame, previousTexture, slot, path, cycle]
+          {
+            const auto after (preview->grabWindow ());
+            int changed (0);
+            for (int y (after.height () / 4); y < after.height () * 3 / 4; ++y)
+              for (int x (after.width () / 4); x < after.width () * 3 / 4; ++x)
+                if (previousFrame->pixel (x, y) != after.pixel (x, y)) ++changed;
+            if (*slot == 1 && !path.isEmpty ()) after.save (path + ".woodland.png");
+            qInfo () << "Live preview step" << *slot << "CPU texture changed:" << (*previousTexture != weapon->texture ()) << "rendered weapon pixels changed:" << changed;
+            if (*previousTexture == weapon->texture () || changed < 5000) {app.exit (48); return;}
+            *previousFrame = after; *previousTexture = weapon->texture ();
+            if (*slot == 8)
+            {cycle->stop (); qInfo () << "Verified all eight slot previews and an individual camo override without applying files"; app.exit (0); return;}
+            ++*slot;
+            if (*slot < 8) configuration->setProperty ("selectedSlot", *slot);
+            else
+            {
+              auto* configurator (controller.camoConfigurator ());
+              configurator->choose (7, configurator->selections ()[0]);
+            }
+          });
+          cycle->start (700);
+          return;
+        }
+        qInfo () << "Verified bundled UMP45 mesh, selected camo texture and native 3D window:" << weapon->geometry ()->vertexData ().size () / 32 << "vertices";
+        app.exit (0);
+      });
+    });
+    QTimer::singleShot (60000, &app, [&] {app.exit (45);});
+  }
+
+  if (app.arguments ().contains ("--camo-configure-smoke-test"))
+  {
+    auto* window = qobject_cast<QQuickWindow*> (engine.rootObjects ().first ());
+    if (!window) return 1;
+    window->setProperty ("page", 3);
+    if (auto* mods = window->findChild<QObject*> ("modsPage")) mods->setProperty ("catalogue", true);
+    auto* poll = new QTimer (&app);
+    auto requested = std::make_shared<bool> (false);
+    QObject::connect (poll, &QTimer::timeout, &app, [&, poll, requested, window]
+    {
+      if (controller.busy () || controller.modCatalogueLoading ()) return;
+      QVariantMap library;
+      for (const auto& row: controller.modCatalog ()) if (row.toMap ().value ("kind") == "camo-library") library = row.toMap ();
+      if (library.isEmpty ()) return;
+      const QString id (library.value ("id").toString ()), folder (library.value ("folder").toString ());
+      if (!library.value ("installed").toBool ())
+      {
+        if (*requested) {app.exit (20); poll->stop (); return;}
+        *requested = true; controller.installCatalogMod (id); return;
+      }
+      poll->stop ();
+      controller.configureCatalogMod (id);
+      auto* model (controller.camoConfigurator ());
+      if (!model->opened () || model->camos ().isEmpty ()) {app.exit (21); return;}
+      if (model->presets ().size () != 9 || model->originals ().size () != 8) {app.exit (28); return;}
+      const QString preset (model->presets ()[1].toMap ()["id"].toString ());
+      const auto beforeDraft (camo_library::selection (controller.gameDirectory ()));
+      model->choosePreset (preset);
+      if (model->selectedPreset () != preset || !model->dirty () || camo_library::selection (controller.gameDirectory ()) != beforeDraft) {app.exit (29); return;}
+      for (const auto& selected: model->selections ())
+      {
+        bool correct (false);
+        for (const auto& camo: model->camos ()) if (camo.toMap ()["id"] == selected) correct = camo.toMap ()["group"] == preset;
+        if (!correct) {app.exit (30); return;}
+      }
+      const QString chosen (model->camos ().last ().toMap ()["id"].toString ());
+      model->choose (0, chosen);
+      if (!model->selectedPreset ().isEmpty ()) {app.exit (31); return;}
+      model->apply ();
+      if (model->failed ()) {qWarning () << model->message (); app.exit (22); return;}
+      model->close (); controller.configureCatalogMod (id);
+      if (!model->opened () || model->selections ().first () != chosen || model->dirty () || controller.activeMod () != "Example mod") {app.exit (23); return;}
+      const auto applied (model->appliedSelections ());
+      model->choosePreset (model->presets ()[2].toMap ()["id"].toString ());
+      model->choose (1, model->camos ().first ().toMap ()["id"].toString ());
+      if (!model->dirty () || model->appliedSelections () != applied || !model->selectedPreset ().isEmpty ()) {app.exit (32); return;}
+      QQuickWindow* configuration (nullptr);
+      for (auto* candidate: QGuiApplication::allWindows ())
+        if (candidate->objectName () == "camoConfigurationWindow") configuration = qobject_cast<QQuickWindow*> (candidate);
+      if (!configuration) {app.exit (24); return;}
+      if (app.arguments ().contains ("--compact")) configuration->resize (900, 650);
+      QTimer::singleShot (600, &app, [&, configuration, window, id, folder]
+      {
+        auto* choices = configuration->findChild<QQuickItem*> ("camoChoiceGrid");
+        auto* comparison = configuration->findChild<QQuickItem*> ("camoComparison");
+        if (!choices || choices->height () < 100 || !comparison || comparison->height () > 180) {app.exit (33); return;}
+        const QString path (qEnvironmentVariable ("IW4X_GUI_SCREENSHOT"));
+        if (!path.isEmpty () && (!configuration->grabWindow ().save (path + ".configure.png") || !window->grabWindow ().save (path + ".catalogue.png"))) {app.exit (25); return;}
+        controller.uninstallCatalogMod (id);
+        if (QFileInfo::exists (controller.gameDirectory () + "/userraw/zz_launcher_camo_selection.iwd") ||
+            QFileInfo::exists (controller.gameDirectory () + "/camo-packs/" + folder)) {app.exit (27); return;}
+        qInfo () << "Verified nine presets, custom overrides, original previews/fallback, draft isolation, Apply, persistence and uninstall/restore; full mod selection retained.";
+        app.exit (0);
+      });
+    });
+    poll->start (25);
+    QTimer::singleShot (30000, &app, [&] {app.exit (26);});
   }
 
   if (app.arguments ().contains ("--hero-smoke-test"))
@@ -122,6 +301,12 @@ int main (int argc, char* argv[])
     if (!window) return 1;
     if (app.arguments ().contains ("--compact")) window->resize (940, 680);
     if (app.arguments ().contains ("--large")) window->resize (1600, 1000);
+    if (app.arguments ().contains ("--qhd")) window->resize (2560, 1440);
+    if (app.arguments ().contains ("--ultrawide")) window->resize (3440, 1440);
+    if (app.arguments ().contains ("--portrait")) window->resize (940, 1200);
+    const QSize renderSize (window->size ());
+    // Windows can apply initial placement after the first resize request.
+    QTimer::singleShot (200, &app, [window, renderSize] {window->showNormal (); window->resize (renderSize);});
     if (app.arguments ().contains ("--cycle-maps"))
     {
       const auto maps (controller.homeMapIds ());
@@ -132,12 +317,21 @@ int main (int argc, char* argv[])
           if (heroMap.mapId () != id || !heroMap.ready ()) app.exit (10);
         });
     }
-    QTimer::singleShot (app.arguments ().contains ("--cycle-maps") ? 22000 : 5000, &app, [&, window]
+    QTimer::singleShot (app.arguments ().contains ("--cycle-maps") ? 22000 : 5000, &app, [&, window, renderSize]
     {
       const QString path (qEnvironmentVariable ("IW4X_GUI_SCREENSHOT"));
+      if (window->size () != renderSize) {app.exit (12); return;}
       if (!QSGRendererInterface::isApiRhiBased (window->rendererInterface ()->graphicsApi ())) {app.exit (8); return;}
       auto* hero (window->findChild<QQuickItem*> ("homeHero"));
-      if (!hero || hero->height () > 420.5 || hero->width () > 1320.5) {app.exit (9); return;}
+      if (!hero || hero->height () < 240 || hero->width () < 1 ||
+          hero->width () > window->width () || hero->height () > window->height ()) {app.exit (9); return;}
+      // The hero should use the content width and spare height at every size.
+      if (qAbs (hero->width () - (window->width () - 246)) > 1 ||
+          hero->height () < window->height () - 450) {app.exit (9); return;}
+      auto* selector (window->findChild<QQuickItem*> ("heroMapSelector"));
+      auto* pause (window->findChild<QQuickItem*> ("heroPauseButton"));
+      if (!selector || !pause || qAbs (selector->y () - pause->y ()) > 0.5 ||
+          qAbs (selector->height () - pause->height ()) > 0.5) {app.exit (11); return;}
       if (!heroMap.ready ()) {app.exit (7); return;}
       if (!path.isEmpty () && !window->grabWindow ().save (path)) {app.exit (3); return;}
       auto* backdrop (window->findChild<QQuickItem*> ("mapBackdrop"));
@@ -174,8 +368,19 @@ int main (int argc, char* argv[])
     QTimer::singleShot (900, &app, [capture] {capture (".settings");});
     QTimer::singleShot (1000, &app, [window] {window->setProperty ("page", 3);});
     QTimer::singleShot (1150, &app, [capture] {capture (".mods");});
-    QTimer::singleShot (1250, &app, [window] {window->setProperty ("page", 0);});
-    QTimer::singleShot (1400, &app, [window, &app]
+    QTimer::singleShot (1175, &app, [window]
+    {if (auto* mods = window->findChild<QObject*> ("modsPage")) mods->setProperty ("catalogue", true);});
+    QTimer::singleShot (1300, &app, [capture] {capture (".catalogue");});
+    if (app.arguments ().contains ("--mods-fixture"))
+    {
+      QTimer::singleShot (1340, &app, [window]
+      {if (auto* dialog = window->findChild<QObject*> ("modRemovalDialog")) QMetaObject::invokeMethod (dialog, "open");});
+      QTimer::singleShot (1450, &app, [capture] {capture (".uninstall");});
+      QTimer::singleShot (1500, &app, [window]
+      {if (auto* dialog = window->findChild<QObject*> ("modRemovalDialog")) QMetaObject::invokeMethod (dialog, "close");});
+    }
+    QTimer::singleShot (1550, &app, [window] {window->setProperty ("page", 0);});
+    QTimer::singleShot (1650, &app, [window, &app]
     {
       const QImage frame (window->grabWindow ());
       if (frame.isNull ())

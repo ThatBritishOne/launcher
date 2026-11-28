@@ -12,12 +12,14 @@
 # Use `eol=lf` for files that should have the LF line ending both in the
 # working tree (even on Windows) and in the repository.
 #
-#*.sh text eol=lf
+*.sh text eol=lf
 
 # Use `binary` to make sure certain files are never auto-detected as text.
 #
 *.png binary
 *.zip binary
+launcher/gui/resources/weapon/*.glb binary
+launcher/gui/resources/weapon/*.iwi binary
 
 # Mark the pregenerated files as generated, which hides them in diffs
 # and leaves them out of the language statistics, and keep the license

@@ -25,6 +25,20 @@
 
 ## Getting started
 
+The graphical launcher is built by [GitHub Actions](https://github.com/ThatBritishOne/launcher/actions/workflows/build-launcher.yml).
+[Published GUI releases](https://github.com/ThatBritishOne/launcher/releases)
+provide `IW4x-Launcher-windows-x64-setup.exe` for Windows
+and `IW4x-Launcher-x86_64.AppImage` for Linux (Ubuntu 24.04 / glibc 2.39+).
+Install the EXE, or make the AppImage executable and run it, then select your
+Steam Modern Warfare 2 (2009) game directory in the launcher.
+
+On macOS, use the Windows installer inside Wineskin/CrossOver as described in
+[the macOS launcher guide](launcher/gui/MACOS-WINESKIN.md).
+For building and publishing these downloads, see
+[releasing the graphical launcher](launcher/gui/RELEASING.md).
+
+### Command-line launcher
+
 > [!IMPORTANT]
 > The launcher requires the Steam version of Call of Duty: Modern Warfare 2
 > (2009).

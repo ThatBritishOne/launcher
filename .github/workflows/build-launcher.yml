@@ -1,0 +1,203 @@
+name: Build launcher downloads
+
+on:
+  push:
+    branches: [main]
+    tags: ['gui-v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: launcher-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  windows:
+    name: Windows installer
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: jurplel/install-qt-action@v4.5.0
+        id: qt
+        with:
+          version: '6.8.3'
+          arch: win64_mingw
+          modules: 'qtquick3d qtshadertools qtimageformats'
+          tools: tools_mingw1310
+          cache: true
+      - name: Select matching compiler
+        env:
+          QT_ROOT: ${{ steps.qt.outputs.qt-root-dir }}
+        run: |
+          $tools = [IO.Path]::GetFullPath((Join-Path $env:QT_ROOT '../../Tools'))
+          $compiler = Get-ChildItem -LiteralPath $tools -Filter g++.exe -Recurse | Select-Object -First 1
+          if(!$compiler){throw 'The Qt MinGW compiler is missing.'}
+          $compiler.DirectoryName | Add-Content $env:GITHUB_PATH
+          "GUI_CXX=$($compiler.FullName)" | Add-Content $env:GITHUB_ENV
+          "GUI_CC=$(Join-Path $compiler.DirectoryName 'gcc.exe')" | Add-Content $env:GITHUB_ENV
+          "QT_ROOT=$env:QT_ROOT" | Add-Content $env:GITHUB_ENV
+      - name: Install pinned build2
+        run: ./.github/scripts/setup-build2-windows.ps1
+      - name: Build and test
+        run: |
+          bdep init -C "$env:RUNNER_TEMP/gui-build" '@ci' cc "config.cxx=$env:GUI_CXX" "config.c=$env:GUI_CC" config.cc.coptions=-O2 config.bin.lib=shared -- config.launcher.gui=true config.launcher.develop=false "config.launcher.qt=$env:QT_ROOT"
+          if($LASTEXITCODE -ne 0){throw 'Configuration failed'}
+          bdep update '@ci' -j 2
+          if($LASTEXITCODE -ne 0){throw 'Build failed'}
+          bdep test '@ci' -j 2
+          if($LASTEXITCODE -ne 0){throw 'Tests failed'}
+      - name: Package and verify standalone runtime
+        run: |
+          ./launcher/gui/tools/package-windows.ps1 -BuildDirectory "$env:RUNNER_TEMP/gui-build/launcher/gui" -OutputRoot "$env:RUNNER_TEMP/portable"
+          $archive = Get-ChildItem "$env:RUNNER_TEMP/portable" -Filter '*.zip' | Select-Object -First 1
+          ./launcher/gui/tools/test-portable-windows.ps1 -Archive $archive.FullName
+          if(!$?){throw 'Portable verification failed'}
+      - name: Compile setup EXE
+        run: |
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          if(!(Test-Path -LiteralPath $compiler)) {
+            choco install innosetup --version=6.4.3 --yes --no-progress
+            if($LASTEXITCODE -ne 0){throw 'Installer compiler installation failed'}
+          }
+          $version = if($env:GITHUB_REF_TYPE -eq 'tag') {$env:GITHUB_REF_NAME -replace '^gui-v',''} else {"0.0.0-dev.$env:GITHUB_RUN_NUMBER"}
+          $package = Get-ChildItem "$env:RUNNER_TEMP/portable" -Directory -Filter 'IW4x-Launcher-windows-x64-*' | Select-Object -First 1
+          ./launcher/gui/tools/make-installer.ps1 -PackageDirectory $package.FullName -OutputDirectory "$env:RUNNER_TEMP/dist" -Version $version -Compiler $compiler
+      - name: Test installer payload
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'dist/IW4x-Launcher-windows-x64-setup.exe'
+          $target = Join-Path $env:RUNNER_TEMP 'installed launcher test'
+          $process = Start-Process $installer -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-', ('/DIR="' + $target + '"') -WindowStyle Hidden -PassThru -Wait
+          if($process.ExitCode -ne 0){throw 'Installer failed'}
+          $env:QT_QUICK_BACKEND='software'
+          $process = Start-Process (Join-Path $target 'iw4x-launcher-gui.exe') -ArgumentList '--smoke-test','--compact' -WindowStyle Hidden -PassThru -Wait
+          if($process.ExitCode -ne 0){throw 'Installed launcher failed its render check'}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows-installer
+          path: ${{ runner.temp }}/dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Wine-runtime
+          path: ${{ runner.temp }}/portable/*.zip
+          if-no-files-found: error
+          retention-days: 3
+
+  linux:
+    name: Linux AppImage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CC: gcc-14
+      CXX: g++-14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install compiler and runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-14 g++-14 pkg-config patchelf desktop-file-utils xvfb libgl1-mesa-dri mesa-utils libegl1 libgl1 libopengl0 libx11-xcb1 libxrender1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-image0 libxcb-render-util0 libxcb-xinerama0 libxcb-xkb1 libdbus-1-3 libfontconfig1 libfreetype6 libssl-dev
+      - uses: jurplel/install-qt-action@v4.5.0
+        id: qt
+        with:
+          version: '6.8.3'
+          arch: linux_gcc_64
+          modules: 'qtquick3d qtshadertools qtimageformats'
+          cache: true
+      - name: Install pinned build2
+        run: bash .github/scripts/setup-build2-linux.sh
+      - name: Build and test
+        env:
+          QT_ROOT: ${{ steps.qt.outputs.qt-root-dir }}
+        run: |
+          bdep init -C "$RUNNER_TEMP/gui-build" '@ci' cc config.cxx=g++-14 config.c=gcc-14 config.cc.coptions=-O2 config.bin.lib=static -- config.launcher.gui=true config.launcher.develop=false "config.launcher.qt=$QT_ROOT"
+          bdep update '@ci' -j 2
+          bdep test '@ci' -j 2
+          QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$RUNNER_TEMP/gui-build/launcher/gui/iw4x-launcher-gui" --smoke-test --compact
+      - name: Package AppImage
+        env:
+          QT_ROOT: ${{ steps.qt.outputs.qt-root-dir }}
+        run: |
+          version="0.0.0-dev.$GITHUB_RUN_NUMBER"
+          if [[ $GITHUB_REF_TYPE == tag ]]; then version=${GITHUB_REF_NAME#gui-v}; fi
+          bash launcher/gui/tools/package-linux.sh "$RUNNER_TEMP/gui-build/launcher/gui" "$RUNNER_TEMP/dist" "$version"
+      - name: Test packaged Linux launcher
+        run: |
+          unset LD_LIBRARY_PATH QT_PLUGIN_PATH QT_QPA_PLATFORM_PLUGIN_PATH QML_IMPORT_PATH QML2_IMPORT_PATH
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
+          "$RUNNER_TEMP/dist/IW4x-Launcher-x86_64.AppImage" --smoke-test --compact
+          unset QT_QUICK_BACKEND
+          export QT_QPA_PLATFORM=xcb QSG_RHI_BACKEND=opengl LIBGL_ALWAYS_SOFTWARE=1
+          xvfb-run -a "$RUNNER_TEMP/dist/IW4x-Launcher-x86_64.AppImage" --hero-smoke-test --compact
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Linux-AppImage
+          path: |
+            ${{ runner.temp }}/dist/*.AppImage
+            ${{ runner.temp }}/dist/*.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  wine:
+    name: Windows launcher under Wine
+    needs: windows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Wine-runtime
+          path: download
+      - name: Install compatibility test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y wine64 xvfb unzip
+      - name: Verify deployed runtime and Wine renderer fallback
+        run: |
+          unzip -q 'download/*.zip' -d "$RUNNER_TEMP/wine-payload"
+          export WINEPREFIX="$RUNNER_TEMP/wine-prefix" WINEARCH=win64 WINEDEBUG=-all
+          unset QT_QUICK_BACKEND
+          export WINE_TEST_EXE=$(find "$RUNNER_TEMP/wine-payload" -name iw4x-launcher-gui.exe -print -quit)
+          xvfb-run -a bash -eu -c '
+            wineboot -u
+            wine reg add "HKCU\Software\Wine" /v Version /t REG_SZ /d win10 /f
+            wine "$WINE_TEST_EXE" --smoke-test --compact
+          '
+
+  release:
+    name: Prepare downloadable release
+    if: startsWith(github.ref, 'refs/tags/gui-v')
+    needs: [windows, linux, wine]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Windows-installer
+          path: downloads
+      - uses: actions/download-artifact@v4
+        with:
+          name: Linux-AppImage
+          path: downloads
+      - name: Create draft release with direct downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          cp launcher/gui/MACOS-WINESKIN.md downloads/
+          gh release create "$RELEASE_TAG" --verify-tag --draft --title "IW4x Launcher ${RELEASE_TAG#gui-v}" --notes-file .github/release-notes.md downloads/*.exe downloads/*.AppImage downloads/*.sha256 downloads/MACOS-WINESKIN.md

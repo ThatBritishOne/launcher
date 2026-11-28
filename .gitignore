@@ -10,3 +10,9 @@ compile_commands.json
 
 # Local GUI rendering checks.
 /artifacts/gui/
+
+# Local portable test builds.
+/artifacts/portable/
+
+# Local cross-platform CI validation tools and builds.
+/artifacts/ci/

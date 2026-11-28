@@ -3,6 +3,8 @@
 #pragma once
 #include <QObject>
 #include "hero-catalog.hxx"
+#include "remote-catalog.hxx"
+#include "camo-configurator.hxx"
 #include <QSettings>
 #include <QStringList>
 #include <QUrl>
@@ -12,7 +14,13 @@
 class LauncherController: public QObject
 {
   Q_OBJECT
+  Q_PROPERTY(QString modCatalogueUrl READ modCatalogueUrl WRITE setModCatalogueUrl NOTIFY modsChanged)
+  Q_PROPERTY(QString modCatalogueStatus READ modCatalogueStatus NOTIFY modsChanged)
+  Q_PROPERTY(bool modCatalogueLoading READ modCatalogueLoading NOTIFY modsChanged)
+  Q_PROPERTY(bool modCatalogueDownloading READ modCatalogueDownloading NOTIFY modsChanged)
+  Q_PROPERTY(QVariantList modCatalog READ modCatalog NOTIFY modsChanged)
   Q_PROPERTY(QVariantList mods READ mods NOTIFY modsChanged)
+  Q_PROPERTY(QString activeModName READ activeModName NOTIFY modsChanged)
   Q_PROPERTY(QString activeMod READ activeMod WRITE setActiveMod NOTIFY modsChanged)
   Q_PROPERTY(QString modsMessage READ modsMessage NOTIFY modsChanged)
   Q_PROPERTY(QString homeMap READ homeMap WRITE setHomeMap NOTIFY homeMapChanged)
@@ -41,7 +49,21 @@ class LauncherController: public QObject
 public:
   explicit LauncherController (QObject* parent = nullptr);
   ~LauncherController ();
+  QString modCatalogueUrl () const {return remote_catalog_.url ();}
+  QString modCatalogueStatus () const {return remote_catalog_.status ();}
+  bool modCatalogueLoading () const {return remote_catalog_.loading ();}
+  bool modCatalogueDownloading () const {return remote_catalog_.downloading ();}
+  void setModCatalogueUrl (const QString&);
+  Q_INVOKABLE void refreshCatalogue (bool force = false);
+  Q_INVOKABLE void cancelModDownload () {remote_catalog_.cancel ();}
+  QVariantList modCatalog () const {return mod_catalog_;}
+  CamoConfigurator* camoConfigurator () {return &camo_configurator_;}
+  Q_INVOKABLE void configureCatalogMod (const QString&);
+  Q_INVOKABLE void installCatalogMod (const QString&);
+  Q_INVOKABLE void updateCatalogMod (const QString&);
+  Q_INVOKABLE void uninstallCatalogMod (const QString&);
   QVariantList mods () const {return mods_;}
+  QString activeModName () const;
   QString activeMod () const {return active_mod_;}
   QString modsMessage () const {return mods_message_;}
   void setActiveMod (const QString&);
@@ -90,15 +112,19 @@ Q_SIGNALS:
   void operationStarted ();
   void attentionNeeded (QString message);
 private:
+  void beginCatalogInstall (const QString&, bool updating);
+  void recoverModUpdates ();
   QString modSettingsKey () const;
   void refreshState ();
   void saveSettings ();
   void start (bool launch, const QString& server = {});
   void recordStatus (const QString&);
-  QVariantList mods_;
+  QVariantList mods_, mod_catalog_;
   QString active_mod_, mods_message_;
   QString home_map_ {"mp_highrise"};
   QSettings settings_;
+  RemoteCatalog remote_catalog_;
+  CamoConfigurator camo_configurator_;
   std::thread worker_;
   QString directory_, arguments_, client_version_, error_, status_;
   QString progress_text_, speed_, eta_, operation_client_, retry_server_;

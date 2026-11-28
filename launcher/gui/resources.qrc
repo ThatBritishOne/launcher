@@ -24,6 +24,10 @@
     <file>qml/pages/Downloads.qml</file>
     <file>qml/pages/Settings.qml</file>
     <file>qml/pages/Mods.qml</file>
+    <file>qml/pages/CamoWindow.qml</file>
+    <file>qml/pages/WeaponWindow.qml</file>
+    <file alias="weapon/ump45.glb">resources/weapon/ump45.glb</file>
+    <file alias="weapon/ump45-base.iwi">resources/weapon/ump45-base.iwi</file>
     <file alias="artwork/hero.png">../launcher/shortcut/artwork/x86-hero.png</file>
     <file alias="artwork/logo.png">../launcher/shortcut/artwork/x86-logo.png</file>
     <file alias="artwork/icon.png">../launcher/shortcut/artwork/x86-icon.png</file>

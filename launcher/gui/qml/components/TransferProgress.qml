@@ -8,6 +8,8 @@ ProgressBar {
     implicitHeight: 6
     background: Rectangle { color: Theme.raised; radius: 3 }
     contentItem: Item {
+        // The loading segment travels beyond both ends of the track.
+        clip: true
         Rectangle {
             width: control.indeterminate ? parent.width * 0.25 : control.visualPosition * parent.width
             x: control.indeterminate ? travel * parent.width : 0

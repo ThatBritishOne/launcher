@@ -1,9 +1,11 @@
 // Copyright (c) the IW4x authors (see the AUTHORS file).
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "controller.hxx"
+#include "mod-catalog.hxx"
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QFileInfo>
+#include <QJsonObject>
 #include <QDesktopServices>
 #include <QDir>
 #include <QProcess>
@@ -27,11 +29,18 @@ namespace
     return std::filesystem::path (text.toUtf8 ().constData ());
 #endif
   }
+  QString catalogueCache (const QSettings& settings)
+  {
+    return (settings.format () == QSettings::IniFormat
+      ? QFileInfo (settings.fileName ()).absolutePath ()
+      : QStandardPaths::writableLocation (QStandardPaths::CacheLocation)) + "/mod-catalogue";
+  }
   QString qt (const std::string& text) {return QString::fromUtf8 (text.data (), text.size ());}
 }
 
 LauncherController::LauncherController (QObject* parent)
-    : QObject (parent), settings_ (QSettings::defaultFormat (), QSettings::UserScope, "IW4x", "LauncherGUI")
+    : QObject (parent), settings_ (QSettings::defaultFormat (), QSettings::UserScope, "IW4x", "LauncherGUI"),
+      remote_catalog_ (catalogueCache (settings_))
 {
   const QString map (settings_.value ("homeMap", home_map_).toString ());
   if (hero::ids ().contains (map)) home_map_ = map;
@@ -41,7 +50,18 @@ LauncherController::LauncherController (QObject* parent)
   jobs_ = std::clamp (settings_.value ("jobs", 8).toInt (), 1, 99);
   prerelease_ = settings_.value ("prerelease", false).toBool ();
   update_before_play_ = settings_.value ("updateBeforePlay", true).toBool ();
+  try {remote_catalog_.configure (settings_.value ("modCatalogueUrl", "https://raw.githubusercontent.com/ThatBritishOne/iw4x-mod-catalogue/main/catalog.json").toString ());}
+  catch (const std::exception&) {remote_catalog_.configure ({});}
+  remote_catalog_.changed = [this]
+  {
+    if (!busy_) refreshMods ();
+    Q_EMIT modsChanged (); Q_EMIT stateChanged ();
+  };
+  contains_game_ = QFileInfo (QDir (directory_).filePath ("iw4mp.exe")).isFile ();
+  recoverModUpdates ();
+  const QString recoveryMessage (mods_message_);
   refreshState ();
+  if (!recoveryMessage.isEmpty ()) mods_message_ = recoveryMessage;
 }
 
 LauncherController::~LauncherController ()
@@ -92,8 +112,14 @@ void LauncherController::saveSettings ()
 void LauncherController::inspectDirectory (const QUrl& url)
 {
   if (busy_ || !url.isLocalFile ()) return;
+  camo_configurator_.close ();
   directory_ = QDir (url.toLocalFile ()).absolutePath ();
-  error_.clear (); refreshState (); saveSettings ();
+  contains_game_ = QFileInfo (QDir (directory_).filePath ("iw4mp.exe")).isFile ();
+  recoverModUpdates ();
+  const QString recoveryMessage (mods_message_);
+  error_.clear (); refreshState ();
+  if (!recoveryMessage.isEmpty ()) mods_message_ = recoveryMessage;
+  saveSettings ();
 }
 void LauncherController::setArchitecture (int value)
 {
@@ -306,6 +332,29 @@ void LauncherController::refreshMods ()
     settings_.remove (modSettingsKey ());
     mods_message_ = tr ("The previously selected mod is no longer available. Mods are disabled.");
   }
+  try {mod_catalog_ = mod_catalog::entries (directory_, remote_catalog_.items ());}
+  catch (const std::exception& error) {mod_catalog_.clear (); mods_message_ = qt (error.what ());}
+  for (const auto& value: mod_catalog_)
+  {
+    const auto package (value.toMap ());
+    if (!package.value ("installed").toBool ()) continue;
+    const QString folder (package.value ("folder").toString ());
+    if (package.value ("kind") == "camo-library")
+      mods_.append (QVariantMap {{"name", folder}, {"displayName", package.value ("name")},
+        {"path", "camo-packs/" + folder}, {"kind", "camo-library"},
+        {"catalogId", package.value ("id")}, {"managed", package.value ("managed")}});
+    else
+      for (auto& mod: mods_)
+      {
+        auto row (mod.toMap ());
+        if (row.value ("name") != folder) continue;
+        row["displayName"] = package.value ("name");
+        row["catalogId"] = package.value ("id");
+        row["managed"] = package.value ("managed");
+        mod = row;
+        break;
+      }
+  }
   Q_EMIT modsChanged ();
 }
 void LauncherController::setActiveMod (const QString& value)
@@ -315,7 +364,8 @@ void LauncherController::setActiveMod (const QString& value)
   if (!value.isEmpty ())
   {
     bool found (false);
-    for (const auto& mod: mods_) if (mod.toMap ().value ("name").toString () == value) found = true;
+    for (const auto& mod: mods_)
+      if (mod.toMap ().value ("kind") != "camo-library" && mod.toMap ().value ("name").toString () == value) found = true;
     if (!found) return;
   }
   active_mod_ = value; mods_message_.clear ();
@@ -333,4 +383,94 @@ void LauncherController::openModsDirectory ()
   if (folder.isSymLink () || !QDir ().mkpath (path) ||
       !QDesktopServices::openUrl (QUrl::fromLocalFile (path)))
     Q_EMIT attentionNeeded (tr ("Could not open the mods folder. Check the game directory permissions."));
+}
+
+void LauncherController::installCatalogMod (const QString& id) {beginCatalogInstall (id, false);}
+void LauncherController::updateCatalogMod (const QString& id) {beginCatalogInstall (id, true);}
+void LauncherController::beginCatalogInstall (const QString& id, bool updating)
+{
+  if (busy_) return;
+  if (remote_catalog_.loading ()) {Q_EMIT attentionNeeded (tr ("Wait for the catalogue to finish refreshing.")); return;}
+  if (!contains_game_) {Q_EMIT attentionNeeded (tr ("Choose your game directory in Settings first.")); return;}
+  const QString root (directory_);
+  const auto remote (remote_catalog_.items ());
+  const auto finish ([this, id, root, remote, updating] (QString downloaded, QString error)
+  {
+    try
+    {
+      if (!error.isEmpty ()) throw std::runtime_error (error.toUtf8 ().toStdString ());
+      launcher::installation_guard lock (nativePath (root));
+      mod_catalog::recover (root);
+      if (updating) mod_catalog::update (root, id, remote, downloaded);
+      else mod_catalog::install (root, id, remote, downloaded);
+      busy_ = false; refreshState ();
+      bool configurable (false);
+      for (const auto& value: remote) if (value.toObject ()["id"] == id) configurable = value.toObject ()["kind"] == "camo-library";
+      mods_message_ = configurable ? tr ("Camo library installed. Choose Configure to assign your favourites; Apply changes them on the next game start.") : updating ? tr ("Mod updated. Your selection and added files were preserved.") : tr ("Mod installed. Enable it when you are ready to play.");
+    }
+    catch (const std::exception& e)
+    {busy_ = false; refreshState (); Q_EMIT attentionNeeded (qt (e.what ()));}
+    Q_EMIT modsChanged (); Q_EMIT stateChanged ();
+  });
+  busy_ = true; Q_EMIT stateChanged ();
+  remote_catalog_.download (id, finish);
+}
+void LauncherController::uninstallCatalogMod (const QString& id)
+{
+  camo_configurator_.close ();
+  if (busy_) return;
+  try
+  {
+    if (!contains_game_) throw std::runtime_error ("Choose your game directory in Settings first.");
+    launcher::installation_guard lock (nativePath (directory_));
+    mod_catalog::recover (directory_);
+    mod_catalog::uninstall (directory_, id, remote_catalog_.items ());
+    refreshMods ();
+    mods_message_ = tr ("Mod uninstalled. Your other mods have been kept.");
+    Q_EMIT modsChanged ();
+  }
+  catch (const std::exception& error) {Q_EMIT attentionNeeded (qt (error.what ()));}
+}
+
+QString LauncherController::activeModName () const
+{
+  for (const auto& value: mod_catalog_)
+  {
+    const auto entry (value.toMap ());
+    if (entry.value ("folder").toString () == active_mod_) return entry.value ("name").toString ();
+  }
+  return active_mod_;
+}
+
+void LauncherController::setModCatalogueUrl (const QString& url)
+{
+  if (busy_ || url.trimmed () == remote_catalog_.url ()) return;
+  try
+  {
+    remote_catalog_.configure (url);
+    settings_.setValue ("modCatalogueUrl", remote_catalog_.url ()); settings_.sync ();
+    if (settings_.status () != QSettings::NoError) Q_EMIT attentionNeeded (tr ("The catalogue URL could not be saved."));
+    remote_catalog_.refresh (true);
+  }
+  catch (const std::exception& e) {Q_EMIT attentionNeeded (qt (e.what ()));}
+}
+void LauncherController::refreshCatalogue (bool force) {remote_catalog_.refresh (force);}
+
+void LauncherController::recoverModUpdates ()
+{
+  if (!contains_game_ || busy_) return;
+  try
+  {
+    launcher::installation_guard lock (nativePath (directory_));
+    const auto messages (mod_catalog::recover (directory_));
+    if (!messages.isEmpty ()) {refreshMods (); mods_message_ = messages.join ('\n'); Q_EMIT modsChanged ();}
+  }
+  catch (const std::exception& e) {mods_message_ = qt (e.what ()); Q_EMIT modsChanged ();}
+}
+
+void LauncherController::configureCatalogMod (const QString& id)
+{
+  if (busy_ || !contains_game_) return;
+  try {camo_configurator_.open (directory_, mod_catalog::configurationPath (directory_, id, remote_catalog_.items ()));}
+  catch (const std::exception& e) {Q_EMIT attentionNeeded (qt (e.what ()));}
 }
