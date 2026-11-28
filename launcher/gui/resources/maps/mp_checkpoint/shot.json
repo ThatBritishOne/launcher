@@ -1,0 +1,48 @@
+{
+  "target": [
+    -10,
+    5,
+    20
+  ],
+  "radius": 110,
+  "height": 45,
+  "heading": 125,
+  "arc": [
+    -25,
+    25
+  ],
+  "period": 220,
+  "bob": 2,
+  "wobble": 5,
+  "grade": {
+    "lmScale": 0.8,
+    "sunScale": 3.0,
+    "sunTint": [
+      1.15,
+      0.95,
+      0.75
+    ],
+    "exposure": 1.1,
+    "skyExposure": 1.0,
+    "skyYaw": 0.0,
+    "ambient": [
+      0.3,
+      0.3,
+      0.32
+    ],
+    "fogColor": [
+      0.36,
+      0.3,
+      0.25
+    ],
+    "fogSunColor": [
+      0.85,
+      0.62,
+      0.4
+    ],
+    "fogDensity": 0.0012,
+    "fogHeight": 0.0,
+    "skyFog": 0.0,
+    "modelLight": 1.0
+  }
+}

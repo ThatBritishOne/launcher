@@ -1,0 +1,101 @@
+# Copyright (c) the IW4x authors (see the AUTHORS file).
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+./: doc{README.md} file{resources.qrc hero.qrc} qml/file{**} resources/file{**} tools/file{*}
+
+if $config.launcher.gui
+{
+
+qt = $config.launcher.qt
+if ($qt == [null])
+  fail 'set config.launcher.qt to the Qt 6 SDK directory'
+
+# Use the SDK tools directly: build2 0.18 does not ship the qt module.
+# All generated files live in out_base, never in the source tree.
+moc = $qt/bin/exe{moc}
+rcc = $qt/bin/exe{rcc}
+
+./: exe{iw4x-launcher-gui}
+exe{iw4x-launcher-gui}: cxx{main controller moc_controller server-browser moc_server-browser hero-map moc_hero-map qrc_resources} \
+                       hxx{controller server-browser hero-map} ../launcher/liba{launcher}
+
+./: exe{server-browser-test}
+exe{server-browser-test}: cxx{server-browser-test server-browser moc_server-browser} hxx{server-browser}
+exe{server-browser-test}: test = true
+exe{server-browser-test}: install = false
+
+./: exe{session-test}
+exe{session-test}: cxx{session-test controller moc_controller} hxx{controller} ../launcher/liba{launcher}
+exe{session-test}: test = true
+exe{session-test}: install = false
+
+./: exe{launch-probe}
+exe{launch-probe}: cxx{launch-probe}
+exe{launch-probe}: test = false
+exe{launch-probe}: install = false
+exe{launch-probe}: cxx.libs =
+if ($cxx.target.system == 'mingw32')
+{
+  # Match the game's GUI subsystem; a console fixture can fail Windows DLL
+  # initialization when started by a headless test runner.
+  exe{launch-probe}: cxx.loptions += -static -mwindows
+  exe{launch-probe}: cxx.libs = -lshell32
+}
+exe{session-test}: exe{launch-probe}: include = adhoc
+
+cxx.poptions =+ "-I$src_base" "-I$qt/include"
+cxx.poptions += -DQT_NO_KEYWORDS
+for m: Core Gui Qml Quick QuickControls2 Network Quick3D
+{
+  cxx.poptions += "-I$qt/include/Qt$m"
+  cxx.libs += "-L$qt/lib" "-lQt6$m"
+}
+if ($cxx.target.class == 'windows')
+{
+  exe{iw4x-launcher-gui}: cxx.loptions += -mwindows
+  exe{iw4x-launcher-gui}: obje{windows-icon.o}
+  cxx.libs += -lshell32
+
+  obje{windows-icon.o}: resources/file{windows.rc launcher.ico}
+  {{
+    diag windres ($<[0]) -> $>
+    windres --input $path($<[0]) --include-dir $src_base/resources --output-format coff --output $path($>)
+  }}
+}
+else
+  cxx.coptions += -fPIC
+
+cxx{moc_controller}: hxx{controller} $moc
+{{
+  diag moc ($<[0]) -> $>
+  $path($<[1]) -I $src_base -o $path($>) $path($<[0])
+}}
+
+cxx{moc_server-browser}: hxx{server-browser} $moc
+{{
+  diag moc ($<[0]) -> $>
+  $path($<[1]) -I $src_base -o $path($>) $path($<[0])
+}}
+
+cxx{moc_hero-map}: hxx{hero-map} $moc
+{{
+  diag moc ($<[0]) -> $>
+  $path($<[1]) -I $src_base -o $path($>) $path($<[0])
+}}
+
+exe{iw4x-launcher-gui}: file{launcher-maps.rcc}: include = adhoc
+file{launcher-maps.rcc}: backlink = true
+file{launcher-maps.rcc}: install = bin/
+file{launcher-maps.rcc}: file{hero.qrc} $rcc resources/highrise/file{**} resources/maps/file{**}
+{{
+  diag rcc ($<[0]) -> $>
+  $path($<[1]) --binary --name launcher_maps -o $path($>) $path($<[0])
+}}
+
+cxx{qrc_resources}: file{resources.qrc} $rcc resources/file{launcher.ico highrise-fallback.jpg} qml/file{**} \
+  ../launcher/shortcut/artwork/file{x86-hero.png x86-logo.png x86-icon.png}
+{{
+  diag rcc ($<[0]) -> $>
+  $path($<[1]) --name launcher_gui -o $path($>) $path($<[0])
+}}
+}

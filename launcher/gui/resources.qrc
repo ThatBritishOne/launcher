@@ -1,0 +1,31 @@
+<RCC>
+  <qresource prefix="/">
+    <file alias="artwork/highrise-fallback.jpg">resources/highrise-fallback.jpg</file>
+    <file alias="artwork/launcher.ico">resources/launcher.ico</file>
+    <file>qml/Main.qml</file>
+    <file>qml/theme/qmldir</file>
+    <file>qml/theme/Theme.qml</file>
+    <file>qml/components/ActionButton.qml</file>
+    <file>qml/components/NavigationButton.qml</file>
+    <file>qml/components/Input.qml</file>
+    <file>qml/components/SelectInput.qml</file>
+    <file>qml/components/SortHeading.qml</file>
+    <file>qml/components/Card.qml</file>
+    <file>qml/components/TransferProgress.qml</file>
+    <file>qml/components/InfoDialog.qml</file>
+    <file>qml/components/MapBackdrop.qml</file>
+    <file>qml/components/MapMaterial.qml</file>
+    <file>qml/shaders/map.vert</file>
+    <file>qml/shaders/map.frag</file>
+    <file>qml/shaders/sky.vert</file>
+    <file>qml/shaders/sky.frag</file>
+    <file>qml/pages/Home.qml</file>
+    <file>qml/pages/Servers.qml</file>
+    <file>qml/pages/Downloads.qml</file>
+    <file>qml/pages/Settings.qml</file>
+    <file>qml/pages/Mods.qml</file>
+    <file alias="artwork/hero.png">../launcher/shortcut/artwork/x86-hero.png</file>
+    <file alias="artwork/logo.png">../launcher/shortcut/artwork/x86-logo.png</file>
+    <file alias="artwork/icon.png">../launcher/shortcut/artwork/x86-icon.png</file>
+  </qresource>
+</RCC>

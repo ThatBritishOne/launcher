@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <filesystem>
+
 #include <quill/Backend.h>
 #include <quill/Frontend.h>
 #include <quill/LogFunctions.h>
@@ -31,7 +33,8 @@ namespace launcher
   class logger
   {
   public:
-    logger ();
+    explicit logger (std::filesystem::path file = "cache/launcher.log",
+                     bool console = true);
     ~logger ();
 
     logger (const logger&) = delete;

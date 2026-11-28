@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <launcher/launcher-log.hxx>
+#include <launcher/launcher-utility.hxx>
 
 #include <string>
 #include <initializer_list>
@@ -31,7 +32,7 @@ namespace launcher
   }
 
   logger::
-  logger ()
+  logger (std::filesystem::path file, bool console)
   {
     Backend::start ({
       .enable_yield_when_idle               = true,
@@ -51,7 +52,7 @@ namespace launcher
     r.set_filename_append_option (FilenameAppendOption::StartDateTime);
 
     auto cs (Frontend::create_or_get_sink<ConsoleSink> ("cs",       c));
-    auto fs (Frontend::create_or_get_sink<FileSink> ("cache/launcher.log", r));
+    auto fs (Frontend::create_or_get_sink<FileSink> (to_utf8 (file), r));
 
     PatternFormatterOptions pf (
       "%(time) [%(log_level_short_code)] %(message)",
@@ -62,7 +63,8 @@ namespace launcher
     // below gets as is, with the console sink.
     //
     Logger* l (Frontend::create_or_get_logger ("launcher",
-                                               {cs, fs},
+                                               console ? initializer_list<shared_ptr<Sink>> {cs, fs}
+                                                       : initializer_list<shared_ptr<Sink>> {fs},
                                                pf,
                                                quill::ClockSourceType::System));
 
@@ -114,7 +116,8 @@ namespace launcher
 
     log::detail::logger<shortcut> () =
       register_category (string (log::policy<shortcut>::name),
-                         {cs, fs},
+                         console ? initializer_list<shared_ptr<Sink>> {cs, fs}
+                                 : initializer_list<shared_ptr<Sink>> {fs},
                          pf,
                          log::policy<shortcut>::threshold);
 

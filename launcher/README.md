@@ -40,3 +40,8 @@ If `config.launcher.static_runtime` is `true`, then the Linux launcher links
 the C++ runtime statically, so that it runs on hosts with an older one.
 Disable it if your distribution doesn't install the static runtime, as is
 the case on Fedora by default.
+
+## Graphical frontend preview
+
+An optional Qt Quick frontend is available alongside the CLI. See
+[GUI build instructions and current scope](gui/README.md).

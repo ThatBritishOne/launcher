@@ -7,3 +7,6 @@
 # Compilation database.
 #
 compile_commands.json
+
+# Local GUI rendering checks.
+/artifacts/gui/

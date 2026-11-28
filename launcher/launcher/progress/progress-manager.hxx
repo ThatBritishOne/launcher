@@ -90,7 +90,8 @@ namespace launcher
     static constexpr std::chrono::milliseconds render_interval {50};
 
     explicit
-    progress_manager (asio::io_context& ioc);
+    progress_manager (asio::io_context& ioc,
+                      std::function<void (progress_render_context)> observer = {});
 
     ~progress_manager ();
 
@@ -159,7 +160,8 @@ namespace launcher
     asio::steady_timer update_timer_;
     asio::steady_timer render_timer_;
 
-    progress_renderer renderer_;
+    std::unique_ptr<progress_renderer> renderer_;
+    std::function<void (progress_render_context)> observer_;
 
     std::atomic<bool> running_ {false};
 

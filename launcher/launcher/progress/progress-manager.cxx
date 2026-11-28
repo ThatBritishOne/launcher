@@ -7,10 +7,13 @@
 namespace launcher
 {
   progress_manager::
-  progress_manager (asio::io_context& ioc)
+  progress_manager (asio::io_context& ioc,
+                    std::function<void (progress_render_context)> observer)
       : ioc_ (ioc),
         update_timer_ (ioc),
         render_timer_ (ioc),
+        renderer_ (observer ? nullptr : std::make_unique<progress_renderer> ()),
+        observer_ (std::move (observer)),
         strand_ (asio::make_strand (ioc)),
         dialog_strand_ (asio::make_strand (ioc))
   {
@@ -24,7 +27,7 @@ namespace launcher
       running_.store (false, std::memory_order_relaxed);
       update_timer_.cancel ();
       render_timer_.cancel ();
-      renderer_.stop ();
+      if (renderer_) renderer_->stop ();
     }
   }
 
@@ -34,7 +37,7 @@ namespace launcher
     if (running_.exchange (true, std::memory_order_relaxed))
       return;
 
-    renderer_.start ();
+    if (renderer_) renderer_->start ();
 
     asio::co_spawn (strand_, update_loop (), asio::detached);
     asio::co_spawn (strand_, render_loop (), asio::detached);
@@ -49,7 +52,7 @@ namespace launcher
     update_timer_.cancel ();
     render_timer_.cancel ();
 
-    renderer_.stop ();
+    if (renderer_) renderer_->stop ();
 
     co_return;
   }
@@ -232,7 +235,10 @@ namespace launcher
     {
       progress_render_context ctx (collect_context ());
 
-      renderer_.update (std::move (ctx));
+      if (observer_)
+        observer_ (std::move (ctx));
+      else
+        renderer_->update (std::move (ctx));
 
       render_timer_.expires_after (render_interval);
 

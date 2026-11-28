@@ -25,7 +25,18 @@ namespace launcher
     using metrics_type = progress_metrics;
 
     explicit
-    progress_coordinator (asio::io_context& ioc);
+    progress_coordinator (asio::io_context& ioc,
+                          std::function<void (progress_render_context)> observer = {});
+
+    // Set once before starting. Hashing workers may invoke this callback;
+    // UI consumers must marshal changes onto their own event thread.
+    using status_callback = std::function<void (const std::string&, std::size_t, std::size_t)>;
+    void set_status_callback (status_callback callback) {status_ = std::move (callback);}
+    void status (const std::string& message, std::size_t current = 0, std::size_t total = 0)
+    {
+      if (status_)
+        status_ (message, current, total);
+    }
 
     progress_coordinator (const progress_coordinator&) = delete;
     progress_coordinator& operator= (const progress_coordinator&) = delete;
@@ -86,6 +97,7 @@ namespace launcher
 
   private:
     manager_type manager_;
+    status_callback status_;
   };
 
   // Return the progress of the metrics as text, leaving out what isn't

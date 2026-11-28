@@ -1,0 +1,15 @@
+# build2 forwarded executable and runtime dependency links.
+iw4x-launcher-gui.exe
+iw4x-launcher-gui.exe.dlls/
+iw4x-launcher-gui
+server-browser-test.exe
+server-browser-test.exe.dlls/
+server-browser-test
+session-test.exe
+session-test.exe.dlls/
+session-test
+launch-probe.exe
+launch-probe.exe.dlls/
+launch-probe
+
+launcher-maps.rcc

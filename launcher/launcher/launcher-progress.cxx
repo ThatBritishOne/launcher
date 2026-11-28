@@ -15,8 +15,9 @@ using namespace std;
 namespace launcher
 {
   progress_coordinator::
-  progress_coordinator (asio::io_context& c)
-    : manager_ (c)
+  progress_coordinator (asio::io_context& c,
+                        std::function<void (progress_render_context)> observer)
+    : manager_ (c, std::move (observer))
   {
   }
 
