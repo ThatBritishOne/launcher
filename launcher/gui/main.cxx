@@ -135,6 +135,8 @@ int main (int argc, char* argv[])
   if (SystemParametersInfoW (SPI_GETCLIENTAREAANIMATION, 0, &clientAnimation, 0))
     motionAllowed = clientAnimation != FALSE;
 #endif
+  // Exercise reduced-motion layouts without changing the host's preferences.
+  if (smoke && app.arguments ().contains ("--reduced-motion")) motionAllowed = false;
   engine.rootContext ()->setContextProperty ("heroMotionAllowed", motionAllowed);
   engine.rootContext ()->setContextProperty ("serverNetworkEnabled", !app.arguments ().contains ("--smoke-test"));
   QObject::connect (&engine, &QQmlApplicationEngine::objectCreationFailed,
@@ -409,8 +411,17 @@ int main (int argc, char* argv[])
           hero->height () < window->height () - 450) {app.exit (9); return;}
       auto* selector (window->findChild<QQuickItem*> ("heroMapSelector"));
       auto* pause (window->findChild<QQuickItem*> ("heroPauseButton"));
-      if (!selector || !pause || qAbs (selector->y () - pause->y ()) > 0.5 ||
-          qAbs (selector->height () - pause->height ()) > 0.5) {app.exit (11); return;}
+      // Hidden layout children are deliberately not positioned by RowLayout
+      // (for example when Windows has disabled client-area animations).
+      if (!selector || !pause || (pause->isVisible () &&
+          (qAbs (selector->y () - pause->y ()) > 0.5 ||
+           qAbs (selector->height () - pause->height ()) > 0.5)))
+      {
+        qWarning () << "Hero controls are missing or misaligned:" << selector << pause;
+        if (selector) qWarning () << "Map selector:" << selector->position () << selector->size ();
+        if (pause) qWarning () << "Pause button:" << pause->position () << pause->size () << "visible:" << pause->isVisible ();
+        app.exit (11); return;
+      }
       if (!heroMap.ready ()) {app.exit (7); return;}
       if (!path.isEmpty () && !window->grabWindow ().save (path)) {app.exit (3); return;}
       auto* backdrop (window->findChild<QQuickItem*> ("mapBackdrop"));

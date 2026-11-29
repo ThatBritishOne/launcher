@@ -41,8 +41,15 @@ try {
     }
     if ($qtCount -eq 0) { throw 'The packaged Qt runtime was not loaded.' }
     if (!$process.WaitForExit(40000)) { $process.CloseMainWindow() | Out-Null; throw 'Packaged native check timed out.' }
-    if ($process.ExitCode -ne 0) { throw "Native check failed ($($process.ExitCode)); see $nativeLog" }
+    if ($process.ExitCode -ne 0) { Get-Content -LiteralPath $nativeLog | Write-Host; throw "Native check failed ($($process.ExitCode)); see $nativeLog" }
     Write-Output "Native 3D passed; $qtCount Qt libraries loaded from the extracted package."
+
+    $env:IW4X_GUI_SCREENSHOT = Join-Path $testDirectory 'reduced-motion-check.png'
+    $reducedLog = Join-Path $testDirectory 'reduced-motion-check.log'
+    $process = Start-Process $executable -WorkingDirectory $testDirectory -ArgumentList '--hero-smoke-test','--compact','--reduced-motion' -WindowStyle Hidden -PassThru -RedirectStandardError $reducedLog
+    if (!$process.WaitForExit(40000)) { $process.CloseMainWindow() | Out-Null; throw 'Reduced-motion check timed out.' }
+    if ($process.ExitCode -ne 0) { Get-Content -LiteralPath $reducedLog | Write-Host; throw "Reduced-motion check failed ($($process.ExitCode)); see $reducedLog" }
+    Write-Output 'Native 3D with reduced motion passed.'
 
     $env:QT_QPA_PLATFORM = 'windows'
     $env:QT_QUICK_BACKEND = 'software'

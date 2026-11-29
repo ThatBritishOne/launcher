@@ -62,6 +62,16 @@ jobs:
           $archive = Get-ChildItem "$env:RUNNER_TEMP/portable" -Filter '*.zip' | Select-Object -First 1
           ./launcher/gui/tools/test-portable-windows.ps1 -Archive $archive.FullName
           if(!$?){throw 'Portable verification failed'}
+      - name: Upload Windows verification diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Windows-verification-diagnostics
+          path: |
+            ${{ runner.temp }}/portable/**/*.log
+            ${{ runner.temp }}/portable/**/*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Compile setup EXE
         run: |
           $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
