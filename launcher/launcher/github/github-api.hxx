@@ -196,6 +196,8 @@ namespace launcher
 
     void
     set_proxy (std::string proxy_url);
+    // Configure before starting requests; the flag may be set by the UI thread.
+    void set_cancellation (std::shared_ptr<std::atomic_bool> value) {traits_.cancelled = std::move (value); client_.reset ();}
 
     // Called every second while we wait out the rate limit.
     //

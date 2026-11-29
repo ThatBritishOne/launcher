@@ -12,6 +12,8 @@ ColumnLayout {
         Label { text: qsTr("Downloads"); color: Theme.text; font.pixelSize: 28; font.weight: Font.DemiBold }
         Item { Layout.fillWidth: true }
         ActionButton { text: qsTr("View logs"); implicitHeight: 36; onClicked: launcher.openLogs() }
+        ActionButton { text: qsTr("Cancel"); visible: launcher.canCancel; implicitHeight: 36; onClicked: launcher.cancelOperation() }
+        ActionButton { text: qsTr("Play offline"); visible: launcher.clientInstalled && !launcher.busy; implicitHeight: 36; onClicked: launcher.playOffline() }
         ActionButton { text: qsTr("Retry"); primary: true; visible: launcher.error.length > 0 && !launcher.busy; onClicked: launcher.retry() }
     }
     Card {

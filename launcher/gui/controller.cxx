@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "controller.hxx"
 #include "mod-catalog.hxx"
+#include "game-discovery.hxx"
+#include "gui-update.hxx"
+#include "launcher-shortcut.hxx"
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QFileInfo>
@@ -18,6 +21,10 @@
 #include <launcher/launcher-service.hxx>
 #include <launcher/launcher-utility.hxx>
 #include <launcher/version.hxx>
+#include <launcher/launcher-shortcut.hxx>
+#include <launcher/shortcut/shortcut-artwork.hxx>
+#include <QSaveFile>
+#include <QUuid>
 
 namespace
 {
@@ -45,6 +52,13 @@ LauncherController::LauncherController (QObject* parent)
   const QString map (settings_.value ("homeMap", home_map_).toString ());
   if (hero::ids ().contains (map)) home_map_ = map;
   directory_ = settings_.value ("gameDirectory", QCoreApplication::applicationDirPath ()).toString ();
+  proxy_ = settings_.value ("proxy").toString ();
+  if (settings_.format () != QSettings::IniFormat)
+  {
+    detected_games_ = game_discovery::installations (game_discovery::steamRoots ());
+    if (!settings_.contains ("gameDirectory") && !QFileInfo (QDir (directory_).filePath ("iw4mp.exe")).isFile () && detected_games_.size () == 1)
+    {directory_ = detected_games_.first (); settings_.setValue ("gameDirectory", directory_); settings_.sync ();}
+  }
   architecture_ = settings_.value ("architecture", 0).toInt () == 1 ? 1 : 0;
   arguments_ = settings_.value ("launchArguments").toString ();
   jobs_ = std::clamp (settings_.value ("jobs", 8).toInt (), 1, 99);
@@ -111,7 +125,7 @@ void LauncherController::saveSettings ()
 }
 void LauncherController::inspectDirectory (const QUrl& url)
 {
-  if (busy_ || !url.isLocalFile ()) return;
+  if (busy () || !url.isLocalFile ()) return;
   camo_configurator_.close ();
   directory_ = QDir (url.toLocalFile ()).absolutePath ();
   contains_game_ = QFileInfo (QDir (directory_).filePath ("iw4mp.exe")).isFile ();
@@ -123,27 +137,27 @@ void LauncherController::inspectDirectory (const QUrl& url)
 }
 void LauncherController::setArchitecture (int value)
 {
-  if (busy_ || value < 0 || value > 1 || architecture_ == value) return;
+  if (busy () || value < 0 || value > 1 || architecture_ == value) return;
   architecture_ = value; refreshState (); saveSettings ();
 }
 void LauncherController::setLaunchArguments (QString value)
 {
-  if (busy_ || arguments_ == value) return;
+  if (busy () || arguments_ == value) return;
   arguments_ = std::move (value); saveSettings ();
 }
 void LauncherController::setJobs (int value)
 {
-  if (busy_ || value < 1 || value > 99 || jobs_ == value) return;
+  if (busy () || value < 1 || value > 99 || jobs_ == value) return;
   jobs_ = value; saveSettings ();
 }
 void LauncherController::setPrerelease (bool value)
 {
-  if (busy_ || prerelease_ == value) return;
+  if (busy () || prerelease_ == value) return;
   prerelease_ = value; saveSettings ();
 }
 void LauncherController::setUpdateBeforePlay (bool value)
 {
-  if (busy_ || update_before_play_ == value) return;
+  if (busy () || update_before_play_ == value) return;
   update_before_play_ = value; saveSettings ();
 }
 void LauncherController::recordStatus (const QString& message)
@@ -155,7 +169,112 @@ void LauncherController::recordStatus (const QString& message)
     if (messages_.size () > 80) messages_.removeFirst ();
   }
 }
+void LauncherController::setProxy (QString value)
+{
+  if (busy ()) return;
+  value = value.trimmed ();
+  const QUrl url (value);
+  if (!value.isEmpty () && (!url.isValid () || url.host ().isEmpty () || url.hasQuery () || url.hasFragment () ||
+      (!url.path ().isEmpty () && url.path () != "/") || (url.scheme () != "http" && url.scheme () != "https" && url.scheme () != "socks5")))
+  {Q_EMIT attentionNeeded (tr ("Use an HTTP, HTTPS or SOCKS5 proxy URL with a host and optional port.")); return;}
+  proxy_ = value; settings_.setValue ("proxy", value); settings_.sync (); Q_EMIT stateChanged ();
+}
+void LauncherController::setSessionOptions (bool offline, bool forceSteamRuntime, QStringList arguments)
+{session_offline_ = offline; force_steam_runtime_ = forceSteamRuntime; session_arguments_ = std::move (arguments);}
+void LauncherController::detectGames ()
+{
+  if (busy ()) return;
+  detected_games_ = game_discovery::installations (game_discovery::steamRoots ());
+  Q_EMIT stateChanged ();
+  if (detected_games_.isEmpty ()) Q_EMIT attentionNeeded (tr ("No Steam installation containing iw4mp.exe was found. You can still choose your game folder using Browse."));
+}
+void LauncherController::registerProtocol ()
+{
+  if (busy ()) return;
+  try {registerLauncherProtocol (GuiUpdate::executable ()); settings_.setValue ("protocolEnabled", true); settings_.sync (); Q_EMIT attentionNeeded (tr ("iw4x links now open in this launcher."));}
+  catch (const std::exception& e) {Q_EMIT attentionNeeded (qt (e.what ()));}
+}
+void LauncherController::installGameBridge ()
+{
+  if (busy () || !contains_game_) return;
+#ifdef _WIN32
+  try
+  {
+    launcher::installation_guard guard (nativePath (directory_));
+    const QString source (QCoreApplication::applicationDirPath () + "/iw4x-launcher-bridge.exe");
+    const QString target (QDir (directory_).filePath ("iw4x-launcher.exe"));
+    const QString id (QUuid::createUuid ().toString (QUuid::WithoutBraces));
+    const QString stage (target + ".new-" + id), backup (target + ".backup-" + id);
+    const QFileInfo old (target); const bool existed (old.exists ());
+    if (old.isSymLink () || old.isJunction () || old.isDir ()) throw std::runtime_error ("The existing game launcher is a linked file or directory. It was left unchanged.");
+    if (!QFile::copy (source, stage)) throw std::runtime_error ("Cannot stage the game update helper. Check your game-folder permissions.");
+    QSaveFile pointer (QDir (directory_).filePath (".iw4x-gui-launcher"));
+    const auto path (GuiUpdate::executable ().toUtf8 () + '\n');
+    if (!pointer.open (QIODevice::WriteOnly) || pointer.write (path) != path.size () || !pointer.commit ())
+    {QFile::remove (stage); throw std::runtime_error ("Cannot save the game update helper configuration.");}
+    if (existed && !QFile::rename (target, backup))
+    {QFile::remove (stage); throw std::runtime_error ("Close the original launcher before installing its game update helper.");}
+    if (!QFile::rename (stage, target))
+    {if (existed) QFile::rename (backup, target); QFile::remove (stage); throw std::runtime_error ("Cannot install the game update helper. The previous launcher was kept as a backup.");}
+    Q_EMIT attentionNeeded (existed ? tr ("Game updates now open this GUI. The previous launcher was backed up at %1.").arg (backup) : tr ("Game updates now open this GUI."));
+  }
+  catch (const std::exception& e) {Q_EMIT attentionNeeded (qt (e.what ()));}
+#else
+  Q_EMIT attentionNeeded (tr ("The game update bridge is available in the Windows package. On Linux, use the Steam client shortcuts."));
+#endif
+}
+void LauncherController::addSteamShortcuts ()
+{
+  if (busy () || !contains_game_) return;
+  if (worker_.joinable ()) worker_.join ();
+  busy_ = true; recordStatus (tr ("Adding clients to Steam…")); Q_EMIT stateChanged ();
+  const auto root (nativePath (directory_)), executable (nativePath (GuiUpdate::executable ()));
+  worker_ = std::thread ([this, root, executable]
+  {
+    QString message;
+    try
+    {
+      launcher::installation_guard guard (root);
+      launcher::shortcut_coordinator shortcuts (executable, root);
+      std::vector<launcher::shortcut_spec> specs;
+      for (const auto arch: {launcher::architecture::x86, launcher::architecture::x64})
+      {
+        auto spec (shortcuts.spec (arch));
+        spec.arguments.insert (spec.arguments.end (), {"--game-dir", launcher::to_utf8 (root), "--no-shortcuts"});
+        const auto& art (launcher::artwork_for (arch));
+        const auto writeImage ([] (const std::filesystem::path& path, launcher::artwork::image image)
+        {
+          const auto name (qt (launcher::to_utf8 (path)));
+          if (!QDir ().mkpath (QFileInfo (name).absolutePath ())) throw std::runtime_error ("Cannot create shortcut artwork directory.");
+          QSaveFile file (name);
+          if (!file.open (QIODevice::WriteOnly) || file.write (reinterpret_cast<const char*> (image.data ()), image.size ()) != qint64 (image.size ()) || !file.commit ()) throw std::runtime_error ("Cannot save Steam artwork.");
+        });
+        writeImage (spec.image, art.icon); writeImage (spec.library.cover, art.cover);
+        writeImage (spec.library.wide, art.wide); writeImage (spec.library.hero, art.hero); writeImage (spec.library.logo, art.logo);
+        specs.push_back (std::move (spec));
+      }
+      const auto status (launcher::steam_shortcuts::write (specs, root / "linux" / "companion"));
+      const auto label (launcher::to_string (status));
+      message = tr ("Steam shortcuts: %1").arg (QString::fromUtf8 (label.data (), label.size ()));
+    }
+    catch (const std::exception& e) {message = qt (launcher::to_utf8_system_message (e.what ()));}
+    QMetaObject::invokeMethod (this, [this, message]
+    {if (worker_.joinable ()) worker_.join (); busy_ = false; recordStatus (message); Q_EMIT stateChanged (); Q_EMIT attentionNeeded (message);}, Qt::QueuedConnection);
+  });
+}
 void LauncherController::play () {start (installed_);}
+void LauncherController::playOffline ()
+{
+  if (busy ()) return;
+  const bool saved (session_offline_); session_offline_ = true;
+  start (true); session_offline_ = saved;
+}
+void LauncherController::cancelOperation ()
+{
+  if (!canCancel ()) return;
+  cancellation_->store (true);
+  recordStatus (tr ("Stopping safely… waiting for the current request to finish.")); Q_EMIT stateChanged ();
+}
 void LauncherController::update () {start (false);}
 void LauncherController::retry () {start (retry_launch_, retry_server_);}
 void LauncherController::joinServer (const QString& address)
@@ -172,7 +291,7 @@ void LauncherController::joinServer (const QString& address)
 
 void LauncherController::start (bool launch, const QString& server)
 {
-  if (busy_) return;
+  if (busy ()) return;
   refreshState ();
   if (!contains_game_)
   {
@@ -184,10 +303,12 @@ void LauncherController::start (bool launch, const QString& server)
   request.root = nativePath (directory_);
   request.client = !server.isEmpty () || architecture_ == 0 ? launcher::architecture::x86 : launcher::architecture::x64;
   request.launch = launch;
-  request.skip_remote = launch && !update_before_play_;
+  request.skip_remote = session_offline_ || (launch && !update_before_play_);
+  request.force_steam_runtime = force_steam_runtime_;
   request.sync.jobs = static_cast<std::size_t> (jobs_);
   request.sync.prerelease = prerelease_;
-  const auto args (QProcess::splitCommand (arguments_));
+  request.sync.proxy = proxy_.toUtf8 ().toStdString ();
+  const auto args (QProcess::splitCommand (arguments_) + session_arguments_);
   if (launch)
   {
     for (const auto& arg: args)
@@ -206,6 +327,8 @@ void LauncherController::start (bool launch, const QString& server)
       ? ("mods/" + active_mod_).toUtf8 ().toStdString () : std::string ());
   }
   if (!server.isEmpty ()) request.arguments.push_back (("iw4x://" + server).toUtf8 ().toStdString ());
+  cancellation_ = std::make_shared<std::atomic_bool> (false);
+  request.sync.cancelled = cancellation_;
   retry_launch_ = launch; retry_server_ = server;
   busy_ = true; error_.clear (); messages_.clear (); transfers_.clear ();
   progress_ = 0; progress_text_.clear (); speed_.clear (); eta_.clear ();
@@ -260,18 +383,20 @@ void LauncherController::start (bool launch, const QString& server)
     }
     catch (const std::exception& error) {failure = qt (launcher::to_utf8_system_message (error.what ()));}
     catch (...) {failure = tr ("An unexpected launcher error occurred. Check the launcher logs.");}
-    QMetaObject::invokeMethod (this, [this, failure, warnings, launch = request.launch]
+    const bool cancelled (request.sync.cancelled && request.sync.cancelled->load ());
+    QMetaObject::invokeMethod (this, [this, failure, warnings, cancelled, launch = request.launch]
     {
       if (worker_.joinable ()) worker_.join ();
       busy_ = false; transfers_.clear (); speed_.clear (); eta_.clear ();
-      error_ = failure; progress_ = failure.isEmpty () ? 1 : progress_;
+      cancellation_.reset ();
+      error_ = cancelled ? QString () : failure; progress_ = cancelled ? 0 : failure.isEmpty () ? 1 : progress_;
       progress_text_.clear ();
-      recordStatus (!failure.isEmpty () ? tr ("Operation failed") : launch ? tr ("Game launched") : tr ("Installation up to date"));
+      recordStatus (cancelled ? tr ("Operation cancelled. You can retry or play your installed copy offline.") : !failure.isEmpty () ? tr ("Operation failed") : launch ? tr ("Game launched") : tr ("Installation up to date"));
       for (const auto& warning: warnings) messages_.append (warning);
       refreshState ();
       Q_EMIT stateChanged ();
-      if (!failure.isEmpty ()) Q_EMIT attentionNeeded (failure);
-      else if (!warnings.isEmpty ()) Q_EMIT attentionNeeded (warnings.join ('\n'));
+      if (!cancelled && !failure.isEmpty ()) Q_EMIT attentionNeeded (failure);
+      else if (!cancelled && !warnings.isEmpty ()) Q_EMIT attentionNeeded (warnings.join ('\n'));
     }, Qt::QueuedConnection);
   });
 }
@@ -306,7 +431,7 @@ QString LauncherController::modSettingsKey () const
 }
 void LauncherController::refreshMods ()
 {
-  if (busy_) return;
+  if (busy ()) return;
   mods_.clear (); mods_message_.clear ();
   const QString saved (settings_.value (modSettingsKey ()).toString ());
   const QFileInfo root (directory_), folder (QDir (directory_).filePath ("mods"));
@@ -359,7 +484,7 @@ void LauncherController::refreshMods ()
 }
 void LauncherController::setActiveMod (const QString& value)
 {
-  if (busy_) return;
+  if (busy ()) return;
   refreshMods ();
   if (!value.isEmpty ())
   {
@@ -377,7 +502,7 @@ void LauncherController::setActiveMod (const QString& value)
 }
 void LauncherController::openModsDirectory ()
 {
-  if (busy_ || !contains_game_) return;
+  if (busy () || !contains_game_) return;
   const QString path (QDir (directory_).filePath ("mods"));
   const QFileInfo folder (path);
   if (folder.isSymLink () || !QDir ().mkpath (path) ||
@@ -389,7 +514,7 @@ void LauncherController::installCatalogMod (const QString& id) {beginCatalogInst
 void LauncherController::updateCatalogMod (const QString& id) {beginCatalogInstall (id, true);}
 void LauncherController::beginCatalogInstall (const QString& id, bool updating)
 {
-  if (busy_) return;
+  if (busy ()) return;
   if (remote_catalog_.loading ()) {Q_EMIT attentionNeeded (tr ("Wait for the catalogue to finish refreshing.")); return;}
   if (!contains_game_) {Q_EMIT attentionNeeded (tr ("Choose your game directory in Settings first.")); return;}
   const QString root (directory_);
@@ -418,7 +543,7 @@ void LauncherController::beginCatalogInstall (const QString& id, bool updating)
 void LauncherController::uninstallCatalogMod (const QString& id)
 {
   camo_configurator_.close ();
-  if (busy_) return;
+  if (busy ()) return;
   try
   {
     if (!contains_game_) throw std::runtime_error ("Choose your game directory in Settings first.");
@@ -444,7 +569,7 @@ QString LauncherController::activeModName () const
 
 void LauncherController::setModCatalogueUrl (const QString& url)
 {
-  if (busy_ || url.trimmed () == remote_catalog_.url ()) return;
+  if (busy () || url.trimmed () == remote_catalog_.url ()) return;
   try
   {
     remote_catalog_.configure (url);
@@ -470,7 +595,7 @@ void LauncherController::recoverModUpdates ()
 
 void LauncherController::configureCatalogMod (const QString& id)
 {
-  if (busy_ || !contains_game_) return;
+  if (busy () || !contains_game_) return;
   try {camo_configurator_.open (directory_, mod_catalog::configurationPath (directory_, id, remote_catalog_.items ()));}
   catch (const std::exception& e) {Q_EMIT attentionNeeded (qt (e.what ()));}
 }

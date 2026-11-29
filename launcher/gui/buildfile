@@ -24,7 +24,7 @@ else
 }
 
 ./: exe{iw4x-launcher-gui}
-exe{iw4x-launcher-gui}: cxx{main launcher-shortcut controller moc_controller server-browser moc_server-browser hero-map moc_hero-map mod-catalog remote-catalog camo-library camo-preview camo-configurator moc_camo-configurator weapon-preview moc_weapon-preview qrc_resources} \
+exe{iw4x-launcher-gui}: cxx{main startup-options launcher-shortcut gui-update moc_gui-update game-discovery controller moc_controller server-browser moc_server-browser hero-map moc_hero-map mod-catalog remote-catalog camo-library camo-preview camo-configurator moc_camo-configurator weapon-preview moc_weapon-preview qrc_resources} \
                        hxx{controller server-browser hero-map} ../launcher/liba{launcher}
 
 ./: exe{server-browser-test}
@@ -33,7 +33,7 @@ exe{server-browser-test}: test = true
 exe{server-browser-test}: install = false
 
 ./: exe{session-test}
-exe{session-test}: cxx{session-test controller moc_controller mod-catalog remote-catalog camo-library camo-preview camo-configurator moc_camo-configurator weapon-preview moc_weapon-preview} hxx{controller} ../launcher/liba{launcher}
+exe{session-test}: cxx{session-test launcher-shortcut gui-update moc_gui-update game-discovery controller moc_controller mod-catalog remote-catalog camo-library camo-preview camo-configurator moc_camo-configurator weapon-preview moc_weapon-preview} hxx{controller} ../launcher/liba{launcher}
 exe{session-test}: test = true
 exe{session-test}: install = false
 
@@ -41,6 +41,16 @@ exe{session-test}: install = false
 exe{remote-catalog-test}: cxx{remote-catalog-test remote-catalog mod-catalog camo-library} hxx{remote-catalog mod-catalog}
 exe{remote-catalog-test}: test = true
 exe{remote-catalog-test}: install = false
+
+./: exe{integration-test}
+exe{integration-test}: cxx{integration-test game-discovery startup-options gui-update moc_gui-update}
+exe{integration-test}: test = true
+exe{integration-test}: install = false
+
+./: exe{gui-update-test}
+exe{gui-update-test}: cxx{gui-update-test gui-update moc_gui-update}
+exe{gui-update-test}: test = true
+exe{gui-update-test}: install = false
 
 import camo_miniz = libminiz%lib{miniz}
 
@@ -79,6 +89,19 @@ for m: Core Gui Qml Quick QuickControls2 Network Quick3D
 }
 if ($cxx.target.class == 'windows')
 {
+  ./: exe{iw4x-launcher-bridge}
+  exe{iw4x-launcher-bridge}: cxx{launcher-bridge}
+  exe{iw4x-launcher-bridge}: cxx.libs = -lshell32 -luser32
+  exe{iw4x-launcher-bridge}: cxx.loptions += -static -mwindows
+  exe{iw4x-launcher-bridge}: test = false
+  ./: exe{bridge-probe}
+  exe{bridge-probe}: cxx{bridge-probe}
+  exe{bridge-probe}: cxx.libs =
+  exe{bridge-probe}: cxx.loptions += -static -mwindows
+  exe{bridge-probe}: test = false
+  exe{bridge-probe}: install = false
+  exe{integration-test}: exe{iw4x-launcher-bridge bridge-probe}: include = adhoc
+  exe{iw4x-launcher-gui session-test}: exe{iw4x-launcher-bridge}: include = adhoc
   exe{iw4x-launcher-gui}: cxx.loptions += -mwindows
   exe{iw4x-launcher-gui}: obje{windows-icon.o}
   cxx.libs += -lshell32
@@ -91,6 +114,12 @@ if ($cxx.target.class == 'windows')
 }
 else
   cxx.coptions += -fPIC
+
+cxx{moc_gui-update}: hxx{gui-update} $moc
+{{
+  diag moc ($<[0]) -> $>
+  $path($<[1]) -I $src_base -o $path($>) $path($<[0])
+}}
 
 cxx{moc_controller}: hxx{controller} $moc
 {{

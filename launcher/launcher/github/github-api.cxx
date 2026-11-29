@@ -656,6 +656,7 @@ namespace launcher
   asio::awaitable<github_api::response_type> github_api::
   execute (request_type req)
   {
+    traits_.check_cancelled ();
     // If the previous response exhausted the rate limit, then wait it out
     // instead of making a request that is bound to fail.
     //
@@ -1046,6 +1047,7 @@ namespace launcher
   asio::awaitable<void> github_api::
   handle_rate_limit (github_rate_limit l)
   {
+    traits_.check_cancelled ();
     // Wait an extra second in case our clock is ahead of the server's.
     //
     if (l.is_exceeded ())
@@ -1060,6 +1062,7 @@ namespace launcher
 
         for (auto r (w); r > 0; --r)
         {
+          traits_.check_cancelled ();
           t.expires_after (chrono::seconds (1));
           co_await t.async_wait (asio::use_awaitable);
 
@@ -1069,8 +1072,17 @@ namespace launcher
       }
       else
       {
-        t.expires_after (chrono::seconds (w));
-        co_await t.async_wait (asio::use_awaitable);
+        if (!traits_.cancelled)
+        {
+          t.expires_after (chrono::seconds (w));
+          co_await t.async_wait (asio::use_awaitable);
+        }
+        else for (auto r (w); r > 0; --r)
+        {
+          traits_.check_cancelled ();
+          t.expires_after (chrono::seconds (1));
+          co_await t.async_wait (asio::use_awaitable);
+        }
       }
     }
   }

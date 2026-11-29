@@ -574,6 +574,7 @@ namespace launcher
   request_impl (http_request rq, uint8_t rc)
   {
     const auto& t (session_.traits ());
+    t.check_cancelled ();
 
     // @@ This follows one redirect less than max_redirects.
     //
@@ -839,6 +840,7 @@ namespace launcher
     using parser = http_beast::response_parser<http_beast::buffer_body>;
 
     const auto& t (session_.traits ());
+    t.check_cancelled ();
 
     // As above.
     //
@@ -929,7 +931,9 @@ namespace launcher
       {
         l.expires_after (t.request_timeout);
 
+        t.check_cancelled ();
         co_await http_beast::async_read_some (s, b, ps, asio::use_awaitable);
+        t.check_cancelled ();
 
         // Note that the body size is what the parser consumed of the
         // buffer. The size that async_read_some() returns includes the

@@ -2,6 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "launcher-shortcut.hxx"
 #include <QFileInfo>
+#include <QFile>
+#include <QDir>
+#include <QSaveFile>
+#include <QProcess>
+#include <QStandardPaths>
+#include <launcher/launcher-connect-protocol.hxx>
 #include <memory>
 #include <stdexcept>
 #ifdef _WIN32
@@ -39,5 +45,33 @@ void createLauncherShortcut (const QString& file, const QString& executable)
 #else
   (void)file; (void)executable;
   throw std::runtime_error ("This shortcut command is available on Windows.");
+#endif
+}
+
+void registerLauncherProtocol (const QString& executable)
+{
+#ifdef _WIN32
+  launcher::refresh_connect_protocol (std::filesystem::path (executable.toStdWString ()), "--open-server-link");
+  wchar_t actual[32768] {}; DWORD size (sizeof actual);
+  if (RegGetValueW (HKEY_CURRENT_USER, L"SOFTWARE\\Classes\\iw4x\\shell\\open\\command", nullptr, RRF_RT_REG_SZ, nullptr, actual, &size) != ERROR_SUCCESS ||
+      QString::fromWCharArray (actual) != '"' + executable + "\" \"--open-server-link\" \"%1\"")
+    throw std::runtime_error ("Windows could not register this launcher as the iw4x link handler.");
+#else
+  const QString directory (QStandardPaths::writableLocation (QStandardPaths::GenericDataLocation) + "/applications");
+  if (!QDir ().mkpath (directory)) throw std::runtime_error ("Cannot create the application registration directory.");
+  QString quoted (executable);
+  quoted.replace ('\\', "\\\\").replace ('"', "\\\"").replace ('`', "\\`").replace ('$', "\\$").replace ('%', "%%");
+  const QString path (directory + "/iw4x-launcher.desktop");
+  const QString iconDirectory (QStandardPaths::writableLocation (QStandardPaths::GenericDataLocation) + "/icons/hicolor/256x256/apps");
+  if (!QDir ().mkpath (iconDirectory)) throw std::runtime_error ("Cannot create the launcher icon directory.");
+  QFile icon (":/artwork/icon.png"); QSaveFile iconFile (iconDirectory + "/iw4x-launcher.png");
+  if (!icon.open (QIODevice::ReadOnly) || !iconFile.open (QIODevice::WriteOnly)) throw std::runtime_error ("Cannot install the launcher icon.");
+  const auto iconData (icon.readAll ());
+  if (iconFile.write (iconData) != iconData.size () || !iconFile.commit ()) throw std::runtime_error ("Cannot install the launcher icon.");
+  QSaveFile file (path);
+  const auto data (QString ("[Desktop Entry]\nType=Application\nName=IW4x Launcher\nIcon=iw4x-launcher\nExec=\"%1\" --open-server-link %u\nTerminal=false\nCategories=Game;\nMimeType=x-scheme-handler/iw4x;\n").arg (quoted).toUtf8 ());
+  if (!file.open (QIODevice::WriteOnly) || file.write (data) != data.size () || !file.commit ()) throw std::runtime_error ("Cannot register the launcher application.");
+  QProcess process; process.start ("xdg-mime", {"default", "iw4x-launcher.desktop", "x-scheme-handler/iw4x"});
+  if (!process.waitForFinished (10000) || process.exitCode () != 0) throw std::runtime_error ("Could not set the iw4x link handler. Check your desktop's default applications.");
 #endif
 }

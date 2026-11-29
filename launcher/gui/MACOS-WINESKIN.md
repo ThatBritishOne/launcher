@@ -21,5 +21,11 @@ The launcher detects Wine and uses software rendering with a static map
 background automatically. `--no-3d` also explicitly selects this mode.
 The game still needs the compatibility environment and settings from the guide.
 
+The Windows package includes a native update helper that does not require
+PowerShell inside the wrapper. Settings can also install the optional game
+update bridge. URL registration inside Wine configures that Windows environment;
+opening links from a native macOS browser additionally needs the wrapper to be
+registered with macOS as an `iw4x` URL handler.
+
 CI checks the Windows launcher under Wine on Linux. That check does not replace
 testing on a real Mac, and does not verify gameplay on macOS.

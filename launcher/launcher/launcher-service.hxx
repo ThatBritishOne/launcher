@@ -12,6 +12,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <atomic>
 
 namespace launcher
 {
@@ -24,6 +25,7 @@ namespace launcher
 
   struct sync_settings
   {
+    std::shared_ptr<std::atomic_bool> cancelled;
     bool prerelease {false};
     std::size_t jobs {99};
     std::string proxy;
@@ -64,6 +66,7 @@ namespace launcher
     architecture client {architecture::x86};
     bool launch {false};
     bool skip_remote {false};
+    bool force_steam_runtime {false};
     sync_settings sync;
     std::vector<std::string> arguments;
   };

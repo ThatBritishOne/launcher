@@ -4,6 +4,8 @@
 #include "server-browser.hxx"
 #include "hero-map.hxx"
 #include "launcher-shortcut.hxx"
+#include "startup-options.hxx"
+#include "gui-update.hxx"
 #include <QGuiApplication>
 #include <QIcon>
 #include <QFile>
@@ -16,6 +18,7 @@
 #include <QQuickItemGrabResult>
 #include <QTimer>
 #include <QDebug>
+#include <QElapsedTimer>
 #include <QDir>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -55,6 +58,7 @@ int main (int argc, char* argv[])
   QGuiApplication app (argc, argv);
   app.setApplicationName ("IW4x Launcher");
   app.setOrganizationName ("IW4x");
+  app.setDesktopFileName ("iw4x-launcher");
   app.setWindowIcon (QIcon (":/artwork/launcher.ico"));
   QQuickStyle::setStyle ("Basic");
   if (app.arguments ().contains ("--create-desktop-shortcut"))
@@ -92,6 +96,9 @@ int main (int argc, char* argv[])
     catch (const std::exception& error) {qWarning () << "Cannot open backend log:" << error.what ();}
   }
   LauncherController controller;
+  GuiUpdate launcherUpdates;
+  launcherUpdates.canInstall = [&] {return !controller.operationRunning ();};
+  QObject::connect (&launcherUpdates, &GuiUpdate::changed, &controller, [&] {controller.setLauncherUpdating (launcherUpdates.installing ());});
   // Render checks use only local fixtures unless a catalogue URL is supplied.
   if (smoke) controller.setModCatalogueUrl ({});
   if (smoke && app.arguments ().contains ("--mods-fixture"))
@@ -117,6 +124,7 @@ int main (int argc, char* argv[])
   QObject::connect (&servers, &ServerBrowser::joinRequested, &controller, &LauncherController::joinServer);
   QQmlApplicationEngine engine;
   engine.rootContext ()->setContextProperty ("launcher", &controller);
+  engine.rootContext ()->setContextProperty ("launcherUpdates", &launcherUpdates);
   engine.rootContext ()->setContextProperty ("camoConfigurator", controller.camoConfigurator ());
   engine.rootContext ()->setContextProperty ("serverBrowser", &servers);
   engine.rootContext ()->setContextProperty ("heroMap", &heroMap);
@@ -134,6 +142,77 @@ int main (int argc, char* argv[])
   engine.load (QUrl ("qrc:/qml/Main.qml"));
   if (engine.rootObjects ().isEmpty ())
     return 1;
+  if (!smoke) QTimer::singleShot (0, &app, [&]
+  {
+    try
+    {
+      const auto options (parseStartupOptions (app.arguments ()));
+      if (!options.root.isEmpty ())
+      {
+        if (!QDir::isAbsolutePath (options.root) || !QFileInfo (QDir (options.root).filePath ("iw4mp.exe")).isFile ())
+          throw std::runtime_error ("The requested game directory must be an absolute path containing iw4mp.exe. Your saved directory was not changed.");
+        controller.inspectDirectory (QUrl::fromLocalFile (options.root));
+      }
+      if (options.architecture) controller.setArchitecture (*options.architecture);
+      if (options.jobs) controller.setJobs (*options.jobs);
+      if (options.prerelease) controller.setPrerelease (true);
+      if (!options.proxy.isEmpty ()) controller.setProxy (options.proxy);
+      controller.setSessionOptions (options.offline, options.forceSteamRuntime, options.gameArguments);
+      for (const auto& arg: app.arguments ())
+        if (arg.startsWith ("--launcher-update-error=")) controller.attentionNeeded (QObject::tr ("The launcher installer failed. Your previous launcher remains available. Installer log: %1").arg (arg.mid (24)));
+      QSettings settings (QSettings::defaultFormat (), QSettings::UserScope, "IW4x", "LauncherGUI");
+      if (!options.noProtocol && settings.value ("protocolEnabled", false).toBool ()) registerLauncherProtocol (GuiUpdate::executable ());
+      const auto begin ([&, options]
+      {
+        controller.setStartupWaiting (false);
+        if (options.selfUpdateOnly)
+        {
+          if (launcherUpdates.version ().isEmpty ()) {controller.attentionNeeded (QObject::tr ("Launcher self-updates require a packaged release.")); return;}
+          auto connection (std::make_shared<QMetaObject::Connection> ());
+          *connection = QObject::connect (&launcherUpdates, &GuiUpdate::changed, &app, [&, connection]
+          {if (!launcherUpdates.busy ()) {QObject::disconnect (*connection); if (launcherUpdates.available ()) launcherUpdates.install ();}});
+          launcherUpdates.check (); return;
+        }
+        if (!options.server.isEmpty ()) controller.joinServer (options.server);
+        else if (options.skipLaunch) controller.update ();
+        else if (options.launch) controller.launchSelected ();
+        else if (!options.noSelfUpdate && !options.offline) launcherUpdates.check ();
+        if ((!options.server.isEmpty () || options.skipLaunch || options.launch) && !options.noSelfUpdate && !options.offline)
+        {
+          auto* idle (new QTimer (&app)); idle->setInterval (1000);
+          QObject::connect (idle, &QTimer::timeout, &app, [&, idle]
+          {if (!controller.busy ()) {idle->stop (); idle->deleteLater (); launcherUpdates.check ();}});
+          idle->start ();
+        }
+      });
+#ifdef _WIN32
+      if (options.waitPid)
+      {
+        if (options.waitPid == GetCurrentProcessId ()) throw std::runtime_error ("Cannot wait for the launcher's own process.");
+        HANDLE process (OpenProcess (SYNCHRONIZE, FALSE, options.waitPid));
+        if (!process && GetLastError () != ERROR_INVALID_PARAMETER) throw std::runtime_error ("Could not inspect the game process. Close the game and try again.");
+        if (process)
+        {
+          auto handle (std::shared_ptr<void> (process, [] (void* value) {CloseHandle (value);}));
+          auto* timer (new QTimer (&app)); timer->setInterval (100);
+          auto elapsed (std::make_shared<QElapsedTimer> ()); elapsed->start ();
+          controller.setStartupWaiting (true);
+          QObject::connect (timer, &QTimer::timeout, &app, [&, timer, handle, elapsed, begin]
+          {
+            const DWORD result (WaitForSingleObject (handle.get (), 0));
+            if (result == WAIT_TIMEOUT && elapsed->elapsed () < 30000) return;
+            timer->stop (); timer->deleteLater (); controller.setStartupWaiting (false);
+            if (result == WAIT_OBJECT_0) begin ();
+            else controller.attentionNeeded (QObject::tr ("The game has not exited. Close it before updating; no game files were changed."));
+          });
+          timer->start (); return;
+        }
+      }
+#endif
+      begin ();
+    }
+    catch (const std::exception& error) {controller.attentionNeeded (QString::fromUtf8 (error.what ()));}
+  });
   if (auto* graphicsWindow = qobject_cast<QQuickWindow*> (engine.rootObjects ().first ()))
   {
     graphicsWindow->setIcon (app.windowIcon ());
@@ -380,7 +459,21 @@ int main (int argc, char* argv[])
       {if (auto* dialog = window->findChild<QObject*> ("modRemovalDialog")) QMetaObject::invokeMethod (dialog, "close");});
     }
     QTimer::singleShot (1550, &app, [window] {window->setProperty ("page", 0);});
-    QTimer::singleShot (1650, &app, [window, &app]
+    if (app.arguments ().contains ("--integration-fixture"))
+    {
+      QTimer::singleShot (1700, &app, [window]
+      {window->setProperty ("page", 4); if (auto* dialog = window->findChild<QObject*> ("steamIntegrationDialog")) QMetaObject::invokeMethod (dialog, "open");});
+      QTimer::singleShot (1850, &app, [capture] {capture (".steam-integration");});
+      QTimer::singleShot (2000, &app, [window]
+      {
+        if (auto* dialog = window->findChild<QObject*> ("steamIntegrationDialog")) QMetaObject::invokeMethod (dialog, "close");
+        if (auto* dialog = window->findChild<QObject*> ("bridgeIntegrationDialog")) QMetaObject::invokeMethod (dialog, "open");
+      });
+      QTimer::singleShot (2200, &app, [capture] {capture (".bridge-integration");});
+      QTimer::singleShot (2400, &app, [window]
+      {if (auto* dialog = window->findChild<QObject*> ("bridgeIntegrationDialog")) QMetaObject::invokeMethod (dialog, "close");});
+    }
+    QTimer::singleShot (app.arguments ().contains ("--integration-fixture") ? 2600 : 1650, &app, [window, &app]
     {
       const QImage frame (window->grabWindow ());
       if (frame.isNull ())

@@ -5,7 +5,7 @@
   required runtime libraries, and map backgrounds, and creates a Start menu shortcut.
 - **Linux x86_64:** download `IW4x-Launcher-x86_64.AppImage`, make it executable
   (`chmod +x IW4x-Launcher-x86_64.AppImage`), then run it. This build targets
-  Ubuntu 24.04 or newer compatible systems (glibc 2.39+). Running the Windows
+  Ubuntu 22.04 / Debian 12 or newer compatible systems. Running the Windows
   game requires Proton/Wine; follow the
   [Linux guide](https://docs.iw4x.io/get-started/manual-install/linux-guide/).
 - **macOS:** run the Windows installer inside Wineskin/CrossOver. Read the attached

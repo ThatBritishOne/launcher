@@ -483,6 +483,8 @@ namespace launcher
       hp = ranges::any_of (ds, is_pd);
     }
 
+    if (dc.cancelled ()) throw system_error (make_error_code (errc::operation_canceled));
+
     auto is_f ([] (const auto& d)
     {
       return !d.done;
@@ -1195,10 +1197,12 @@ namespace launcher
       throw runtime_error ("Select the Steam Modern Warfare 2 directory containing iw4mp.exe");
     vector<update_failure> failures;
     http_client_traits ht;
+    ht.cancelled = settings.cancelled;
     if (!settings.proxy.empty ())
       ht.proxy_url = settings.proxy;
 
     github_coordinator   gh (io);
+    gh.api ().set_cancellation (settings.cancelled);
     http_coordinator     hc (io, ht);
     download_coordinator dc (io, settings.jobs, ht);
     cache_coordinator    cc (root);
@@ -1221,11 +1225,12 @@ namespace launcher
     // Update the component, recording the failure. Note that a failed
     // download can leave the progress display running.
     //
-    auto sync ([&pc, &failures] (component_type c,
+    auto sync ([&pc, &failures, &ht] (component_type c,
                                  string what,
                                  asio::awaitable<void> a)
                  -> asio::awaitable<void>
     {
+      ht.check_cancelled ();
       pc.status ("Checking " + what);
       try
       {
@@ -1311,6 +1316,7 @@ namespace launcher
       throw runtime_error ("Select the Steam Modern Warfare 2 (2009) directory containing iw4mp.exe.");
     if (request.sync.jobs == 0 || request.sync.jobs > 99)
       throw runtime_error ("Parallel download jobs must be between 1 and 99.");
+    http_client_traits cancellation; cancellation.cancelled = request.sync.cancelled; cancellation.check_cancelled ();
     installation_guard guard (request.root);
     run_result result;
     exception_ptr failure;
@@ -1334,6 +1340,7 @@ namespace launcher
         rethrow_exception (failures.front ().error);
       if (request.launch)
       {
+        cancellation.check_cancelled ();
         if (!failures.empty ())
         {
           cache_coordinator cc (request.root);
@@ -1347,7 +1354,7 @@ namespace launcher
         pc.status ("Launching game");
         co_await execute (io, request.root,
                           string (architecture_executable (request.client)),
-                          request.arguments, false);
+                          request.arguments, request.force_steam_runtime);
       }
       pc.status (request.launch ? "Game launched" : "Installation up to date");
     }

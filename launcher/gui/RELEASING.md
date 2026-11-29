@@ -36,7 +36,19 @@ repository's Actions enabled and permission to create releases; it uses the
 built-in GitHub token and needs no personal access token. Fork pull requests
 only build/test, and cannot create a release.
 
-The Linux binary targets glibc 2.39+ (Ubuntu 24.04). macOS uses the Windows
+Linux release builds use Ubuntu 22.04 and GCC 13. Packaging audits every bundled
+ELF file and rejects GLIBC requirements above 2.36. Separate Ubuntu 22.04 and
+Debian 12 container jobs launch the AppImage without an SDK before a release
+can be prepared. Build release AppImages on this older baseline; a development
+build on a newer distribution may exceed the ABI gate.
+
+Stable tags embed their GUI version in `gui-release.json`. Publish the setup EXE
+and AppImage together with their SHA-256 sidecars: the GUI updater requires both.
+Development artifacts do not masquerade as a stable release and do not update
+themselves from upstream CLI packages. Installer updates include the native
+`iw4x-launcher-bridge.exe` helper; keep it beside the GUI in Windows deployments.
+
+macOS uses the Windows
 installer inside the compatibility environment documented in
 [MACOS-WINESKIN.md](MACOS-WINESKIN.md). CI's Linux Wine check does not certify
 gameplay or a particular Mac configuration.

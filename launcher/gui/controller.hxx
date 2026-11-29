@@ -10,6 +10,8 @@
 #include <QUrl>
 #include <QVariantList>
 #include <thread>
+#include <atomic>
+#include <memory>
 
 class LauncherController: public QObject
 {
@@ -27,6 +29,8 @@ class LauncherController: public QObject
   Q_PROPERTY(QStringList homeMapIds READ homeMapIds CONSTANT)
   Q_PROPERTY(QStringList homeMapNames READ homeMapNames CONSTANT)
   Q_PROPERTY(QString version READ version CONSTANT)
+  Q_PROPERTY(QStringList detectedGames READ detectedGames NOTIFY stateChanged)
+  Q_PROPERTY(QString proxy READ proxy WRITE setProxy NOTIFY stateChanged)
   Q_PROPERTY(QString gameDirectory READ gameDirectory NOTIFY stateChanged)
   Q_PROPERTY(bool containsGame READ containsGame NOTIFY stateChanged)
   Q_PROPERTY(bool clientInstalled READ clientInstalled NOTIFY stateChanged)
@@ -37,6 +41,7 @@ class LauncherController: public QObject
   Q_PROPERTY(bool prerelease READ prerelease WRITE setPrerelease NOTIFY stateChanged)
   Q_PROPERTY(bool updateBeforePlay READ updateBeforePlay WRITE setUpdateBeforePlay NOTIFY stateChanged)
   Q_PROPERTY(bool busy READ busy NOTIFY stateChanged)
+  Q_PROPERTY(bool canCancel READ canCancel NOTIFY stateChanged)
   Q_PROPERTY(QString status READ status NOTIFY stateChanged)
   Q_PROPERTY(QString error READ error NOTIFY stateChanged)
   Q_PROPERTY(QStringList messages READ messages NOTIFY stateChanged)
@@ -74,6 +79,19 @@ public:
   QStringList homeMapNames () const {return hero::names ();}
   void setHomeMap (const QString&);
   QString version () const;
+  QStringList detectedGames () const {return detected_games_;}
+  QString proxy () const {return proxy_;}
+  void setProxy (QString);
+  Q_INVOKABLE void detectGames ();
+  Q_INVOKABLE void useDetectedGame (int index) {if (index >= 0 && index < detected_games_.size ()) inspectDirectory (QUrl::fromLocalFile (detected_games_[index]));}
+  Q_INVOKABLE void addSteamShortcuts ();
+  Q_INVOKABLE void registerProtocol ();
+  Q_INVOKABLE void installGameBridge ();
+  void setStartupWaiting (bool value) {busy_ = value; if (value) recordStatus (tr ("Waiting for the game to exit…")); Q_EMIT stateChanged ();}
+  bool operationRunning () const {return busy_;}
+  void setLauncherUpdating (bool value) {external_busy_ = value; Q_EMIT stateChanged ();}
+  void setSessionOptions (bool offline, bool forceSteamRuntime, QStringList arguments);
+  void launchSelected () {start (true);}
   QString gameDirectory () const {return directory_;}
   bool containsGame () const {return contains_game_;}
   bool clientInstalled () const {return installed_;}
@@ -83,7 +101,10 @@ public:
   int jobs () const {return jobs_;}
   bool prerelease () const {return prerelease_;}
   bool updateBeforePlay () const {return update_before_play_;}
-  bool busy () const {return busy_;}
+  bool busy () const {return busy_ || external_busy_;}
+  bool canCancel () const {return busy_ && cancellation_ && !cancellation_->load ();}
+  Q_INVOKABLE void cancelOperation ();
+  Q_INVOKABLE void playOffline ();
   QString status () const {return status_;}
   QString error () const {return error_;}
   QStringList messages () const {return messages_;}
@@ -129,6 +150,11 @@ private:
   QString directory_, arguments_, client_version_, error_, status_;
   QString progress_text_, speed_, eta_, operation_client_, retry_server_;
   QStringList messages_;
+  QStringList detected_games_, session_arguments_;
+  QString proxy_;
+  bool session_offline_ = false, force_steam_runtime_ = false;
+  bool external_busy_ = false;
+  std::shared_ptr<std::atomic_bool> cancellation_;
   QVariantList transfers_;
   int architecture_ {0}, jobs_ {8};
   bool contains_game_ {false}, installed_ {false}, busy_ {false};

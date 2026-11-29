@@ -313,7 +313,7 @@ namespace launcher
 
     for (size_t i (0); i < t->request.urls.size (); ++i)
     {
-      if (t->should_cancel ())
+      if (t->should_cancel () || (tr.cancelled && tr.cancelled->load ()))
       {
         t->set_error (download_error ("Download cancelled"));
         break;
@@ -335,9 +335,9 @@ namespace launcher
         t->set_state (download_state::connecting);
         t->set_state (download_state::downloading);
 
-        auto cb ([t] (uint64_t tx, uint64_t tot)
+        auto cb ([t, cancelled = tr.cancelled] (uint64_t tx, uint64_t tot)
         {
-          if (t->should_cancel ())
+          if (t->should_cancel () || (cancelled && cancelled->load ()))
             throw runtime_error ("Download cancelled");
 
           t->update_progress (tx, tot);

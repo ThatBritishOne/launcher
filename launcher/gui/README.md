@@ -88,17 +88,57 @@ terminal renderer; the default terminal path remains available to the CLI.
 Downloads displays transfer bytes, speed, ETA, per-file bars, verification and
 extraction statuses, errors and Retry. Settings and new operations are disabled
 while a job runs. Closing is deferred until the job finishes; minimising remains
-available. Pause/resume and mid-install cancellation are not exposed because the
-complete multi-stage workflow does not yet have those guarantees.
+available. Cancel requests stop downloads at safe boundaries and interrupt
+GitHub rate-limit waits. A pending connection/read may finish or time out before
+cancellation completes. Files already applied remain recorded for reconciliation
+on Retry. Pause/resume is not exposed. Play offline starts the installed client
+without changing the saved update-before-Play preference.
 
 Directory, architecture, launch arguments, parallel download limit, x86
 prereleases and update-before-Play preferences persist under Qt's per-user
 `IW4x/LauncherGUI` settings. Arguments use `QProcess::splitCommand` and are passed
 as individual arguments, never a shell command. Logs go to `logs/` under Qt's
 AppLocalDataLocation and are available from Downloads or Settings. There is no
-process-wide working-directory change. GUI self-update and shortcut generation
-remain deferred until GUI-specific release assets and command-line handling are
-defined; upstream CLI self-update must not replace a GUI with a CLI release.
+process-wide working-directory change. The game-download proxy is passed to
+the backend's HTTP/GitHub/download clients.
+
+On first run, Steam libraries and app manifests are checked for a real
+`iw4mp.exe`. One valid installation is selected only when no game-directory
+preference exists; existing preferences are never replaced by discovery.
+Settings offers Find in Steam and an explicit choice when several copies exist.
+Legacy and current `libraryfolders.vdf` formats, escaped/mixed separators,
+malformed manifests, stale directories and duplicate libraries are covered by tests.
+
+The GUI accepts `--game-dir`, `--arch`, `--wait-pid`, `--skip-launch`,
+`--skip-remote`, `--game-args`, `--jobs`, `--proxy`, `--prerelease`,
+`--force-steam-runtime` and the launcher-update/protocol opt-out flags.
+External `iw4x://host:port` links are strictly validated and use the x86 client.
+Windows game handoffs wait asynchronously for the supplied PID for up to 30 seconds;
+a timeout stops the operation rather than updating files still in use.
+The x86 game's `--wait-pid` handoff selects x86 unless `--arch` is explicit.
+
+Settings can register the GUI as the current user's URL handler on Windows or
+Linux. Add clients to Steam uses the existing lossless VDF writer and embedded
+artwork, with explicit game-root arguments, and retains its Steam-parent guards.
+The action explains that Steam may restart before the user proceeds.
+On Windows/Wine, the optional game update bridge backs up an existing
+`iw4x-launcher.exe` before forwarding game update requests to the installed GUI.
+Moving the GUI requires reinstalling the bridge from Settings.
+Unattended/server scripts should continue using the CLI. Installing the game
+bridge is an explicit opt-in for client installations, not a replacement of the
+CLI automation interface.
+
+Packaged stable GUI releases contain `gui-release.json`. Launcher updates use
+only published, stable `gui-vX.Y.Z` releases in `ThatBritishOne/launcher`, verify
+the asset size and SHA-256 sidecar (and GitHub digest when present), and never use
+the upstream CLI's single-file self-updater. Windows uses the full setup EXE and
+a standalone native helper that waits for the GUI to exit before installation.
+Installer failure reopens the existing GUI with the installer log path. The helper
+requires no Qt DLLs or PowerShell, including under Wine. Linux stages a new
+AppImage on the same filesystem, retains a uniquely named backup, and restores
+it if replacement or process creation fails. Updates install only when no game
+operation is running and the user chooses Install update and restart. Unpackaged
+development builds do not automatically request GUI releases.
 
 The GUI-enabled `session-test` uses temporary game/settings directories and a
 local HTTP fixture. It exercises staged file installation, ZIP extraction and
@@ -109,13 +149,15 @@ check asynchronous failure/retry, real native process spawning, working
 directory, argument boundaries and x86 server Join without altering the saved
 x64 preference. Tests never install into a real game directory or start IW4x.
 
-Qt runtime deployment and Linux packaging are later phases. Developer runs
+Qt runtime deployment and Linux packaging are handled by the scripts below. Developer runs
 need the Qt bin directory on PATH and its plugins/QML modules available in
 the SDK. Windows releases should stage and verify `windeployqt --qmldir
 launcher/gui/qml` output and licensing notices. Do not apply the CLI's glibc
 floor/static-runtime promise to the Qt GUI without checking Qt's own minimum
-system requirements. This repository currently has no CI workflows; upstream
-release scripts package the CLI and are left unchanged.
+system requirements. The GUI workflow builds on Ubuntu 22.04, audits the entire
+AppDir for GLIBC requirements above 2.36, and tests the packaged application in
+Ubuntu 22.04 and Debian 12 containers. Upstream release scripts still package
+the CLI separately.
 
 ## Server browser
 

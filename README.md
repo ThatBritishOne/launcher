@@ -28,7 +28,7 @@
 The graphical launcher is built by [GitHub Actions](https://github.com/ThatBritishOne/launcher/actions/workflows/build-launcher.yml).
 [Published GUI releases](https://github.com/ThatBritishOne/launcher/releases)
 provide `IW4x-Launcher-windows-x64-setup.exe` for Windows
-and `IW4x-Launcher-x86_64.AppImage` for Linux (Ubuntu 24.04 / glibc 2.39+).
+and `IW4x-Launcher-x86_64.AppImage` for Linux (Ubuntu 22.04 / Debian 12 or newer).
 Install the EXE, or make the AppImage executable and run it, then select your
 Steam Modern Warfare 2 (2009) game directory in the launcher.
 

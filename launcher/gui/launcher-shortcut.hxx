@@ -3,3 +3,4 @@
 #pragma once
 #include <QString>
 void createLauncherShortcut (const QString& file, const QString& executable);
+void registerLauncherProtocol (const QString& executable);

@@ -28,12 +28,51 @@ ColumnLayout {
                         Layout.fillWidth: true; spacing: 12
                         Input { text: launcher.gameDirectory; readOnly: true; Layout.fillWidth: true; Layout.minimumWidth: 0; Accessible.name: qsTr("Game directory") }
                         ActionButton { text: qsTr("Browse…"); enabled: !launcher.busy; onClicked: folder.open() }
+                        ActionButton { text: qsTr("Find in Steam"); enabled: !launcher.busy; onClicked: launcher.detectGames() }
+                    }
+                    SelectInput {
+                        visible: launcher.detectedGames.length > 0; Layout.fillWidth: true
+                        model: launcher.detectedGames; currentIndex: -1
+                        displayText: qsTr("Choose a detected Steam installation…")
+                        enabled: !launcher.busy; onActivated: launcher.useDetectedGame(currentIndex)
+                        Accessible.name: qsTr("Detected game installations")
                     }
                     Label { text: launcher.containsGame ? qsTr("iw4mp.exe found. Steam ownership has not been checked.") : qsTr("iw4mp.exe was not found in this directory."); color: launcher.containsGame ? Theme.accent : Theme.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                     RowLayout {
                         ActionButton { text: qsTr("Open directory"); implicitHeight: 32; font.pixelSize: 12; onClicked: launcher.openDirectory() }
                         Label { text: qsTr("Settings are saved automatically."); color: Theme.muted; font.pixelSize: 12 }
                     }
+                }
+            }
+            Card {
+                Layout.fillWidth: true; implicitHeight: updateLayout.implicitHeight + 40
+                ColumnLayout {
+                    id: updateLayout
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 20 }
+                    spacing: 10
+                    Label { text: qsTr("Launcher updates"); color: Theme.text; font.pixelSize: 18; font.weight: Font.DemiBold }
+                    Label { text: launcherUpdates.status; textFormat: Text.PlainText; color: Theme.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                    TransferProgress { visible: launcherUpdates.busy; Layout.fillWidth: true; value: launcherUpdates.progress; indeterminate: launcherUpdates.progress === 0 }
+                    RowLayout {
+                        ActionButton { text: qsTr("Check for updates"); enabled: !launcher.busy && !launcherUpdates.busy && launcherUpdates.version !== ""; onClicked: launcherUpdates.check() }
+                        ActionButton { text: qsTr("Install update and restart"); visible: launcherUpdates.available; enabled: !launcher.busy; primary: true; onClicked: launcherUpdates.install() }
+                        ActionButton { text: qsTr("Cancel"); visible: launcherUpdates.busy; onClicked: launcherUpdates.cancel() }
+                    }
+                }
+            }
+            Card {
+                Layout.fillWidth: true; implicitHeight: integrationLayout.implicitHeight + 40
+                ColumnLayout {
+                    id: integrationLayout
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 20 }
+                    spacing: 10
+                    Label { text: qsTr("Steam and server links"); color: Theme.text; font.pixelSize: 18; font.weight: Font.DemiBold }
+                    Label { text: qsTr("Open website server links in this launcher, or add both clients to your Steam library with their artwork."); color: Theme.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                    RowLayout {
+                        ActionButton { text: qsTr("Use launcher for iw4x links"); enabled: !launcher.busy; onClicked: launcher.registerProtocol() }
+                        ActionButton { text: qsTr("Add clients to Steam"); enabled: launcher.containsGame && !launcher.busy; onClicked: steamDialog.open() }
+                    }
+                    ActionButton { text: qsTr("Use GUI for game-triggered updates"); visible: Qt.platform.os === "windows"; enabled: launcher.containsGame && !launcher.busy; onClicked: bridgeDialog.open() }
                 }
             }
             Card {
@@ -63,6 +102,7 @@ ColumnLayout {
                     anchors { left: parent.left; right: parent.right; top: parent.top; margins: 20 }
                     enabled: !launcher.busy; spacing: 12
                     Label { text: qsTr("Client preferences"); color: Theme.text; font.pixelSize: 18; font.weight: Font.DemiBold }
+                    Input { text: launcher.proxy; placeholderText: qsTr("Game downloads proxy (optional): http://host:port or socks5://host:port"); Layout.fillWidth: true; implicitHeight: 36; font.pixelSize: 12; echoMode: TextInput.PasswordEchoOnEdit; onEditingFinished: launcher.proxy = text; Accessible.name: qsTr("Game downloads proxy") }
                     RowLayout {
                         Layout.fillWidth: true
                         Label { text: qsTr("Preferred client"); color: Theme.muted; Layout.fillWidth: true }
@@ -80,8 +120,22 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth: true
-        Label { text: qsTr("Launcher %1 · GPL-3.0-or-later").arg(launcher.version); color: Theme.muted; font.pixelSize: 11; Layout.fillWidth: true }
+        Label { text: qsTr("Launcher %1 · GPL-3.0-or-later").arg(launcherUpdates.version || qsTr("development")); color: Theme.muted; font.pixelSize: 11; Layout.fillWidth: true }
         ActionButton { text: qsTr("View logs"); implicitHeight: 32; font.pixelSize: 12; onClicked: launcher.openLogs() }
     }
     FolderDialog { id: folder; title: qsTr("Locate Modern Warfare 2"); onAccepted: launcher.inspectDirectory(selectedFolder) }
+    Dialog {
+        id: bridgeDialog; objectName: "bridgeIntegrationDialog"; parent: Overlay.overlay; anchors.centerIn: parent
+        title: qsTr("Use GUI for game updates?"); modal: true; width: Math.min(440, parent.width - 40)
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        contentItem: ColumnLayout { Label { Layout.fillWidth: true; text: qsTr("Install a small helper in your selected game folder so game-triggered updates open this GUI. Any existing launcher is backed up first. Close the game before continuing."); wrapMode: Text.WordWrap; color: Theme.text } }
+        onAccepted: launcher.installGameBridge()
+    }
+    Dialog {
+        id: steamDialog; objectName: "steamIntegrationDialog"; parent: Overlay.overlay; anchors.centerIn: parent
+        title: qsTr("Add clients to Steam?"); modal: true; width: Math.min(440, parent.width - 40)
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        contentItem: ColumnLayout { Label { Layout.fillWidth: true; text: qsTr("Steam may need to close and restart to save library entries. Save anything you are doing in Steam first. A Steam session that started this launcher will be left running."); wrapMode: Text.WordWrap; color: Theme.text } }
+        onAccepted: launcher.addSteamShortcuts()
+    }
 }

@@ -60,13 +60,20 @@ namespace launcher
 #endif
 
   void
-  refresh_connect_protocol (const filesystem::path& executable) noexcept
+  refresh_connect_protocol (const filesystem::path& executable, const string& url_option) noexcept
   {
 #ifdef _WIN32
     // The scheme takes its icon from the executable and its open command
     // passes the URL to the executable as the argument.
     //
     const wstring quoted (L"\"" + executable.native () + L"\"");
+    wstring prefix;
+    if (!url_option.empty ())
+    {
+      if (!url_option.starts_with ("--") || url_option.size () > 64) return;
+      for (char ch: url_option) if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-')) return;
+      prefix = L" \"" + wstring (url_option.begin (), url_option.end ()) + L"\"";
+    }
 
     bool r (
       set_registry_string (L"SOFTWARE\\Classes\\iw4x",
@@ -80,7 +87,7 @@ namespace launcher
                            quoted + L",0") &&
       set_registry_string (L"SOFTWARE\\Classes\\iw4x\\shell\\open\\command",
                            nullptr,
-                           quoted + L" \"%1\""));
+                           quoted + prefix + L" \"%1\""));
 
     if (r)
       log::trace_l2 (categories::launcher (),
@@ -91,6 +98,7 @@ namespace launcher
                     "failed to refresh iw4x URL protocol association");
 #else
     (void) executable;
+    (void) url_option;
 #endif
   }
 }

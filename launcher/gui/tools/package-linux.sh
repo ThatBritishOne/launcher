@@ -20,6 +20,10 @@ install -m755 "$build/iw4x-launcher-gui" "$appdir/usr/bin/iw4x-launcher-gui"
 cp -L "$build/launcher-maps.rcc" "$appdir/usr/bin/launcher-maps.rcc"
 cp "$project/launcher/launcher/shortcut/artwork/x86-icon.png" "$appdir/usr/share/icons/hicolor/256x256/apps/iw4x-launcher.png"
 cp "$project/LICENSE.md" "$project/AUTHORS" "$appdir/usr/share/doc/iw4x-launcher/"
+if [[ -f /usr/share/doc/libssl-dev/copyright ]]; then
+  cp /usr/share/doc/libssl-dev/copyright "$appdir/usr/share/doc/iw4x-launcher/OpenSSL-copyright"
+fi
+printf '{"version":"%s","repository":"ThatBritishOne/launcher"}\n' "$version" > "$appdir/usr/bin/gui-release.json"
 cat > "$appdir/usr/share/applications/iw4x-launcher.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application
@@ -57,6 +61,9 @@ export LD_LIBRARY_PATH="$QT_ROOT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
   --icon-file "$appdir/usr/share/icons/hicolor/256x256/apps/iw4x-launcher.png" \
   --library "$("${CXX:-g++}" -print-file-name=libstdc++.so.6)" \
   --library "$("${CC:-gcc}" -print-file-name=libgcc_s.so.1)" \
+  --library "$(pkg-config --variable=libdir openssl)/libssl.so.3" \
+  --library "$(pkg-config --variable=libdir openssl)/libcrypto.so.3" \
   --plugin qt --output appimage > "$output/deployment.log" 2>&1
+python3 "$project/launcher/gui/tools/audit-linux-abi.py" "$appdir"
 (cd "$output" && sha256sum "$(basename "$LDAI_OUTPUT")" > "$(basename "$LDAI_OUTPUT").sha256")
 echo "Linux AppImage: $LDAI_OUTPUT"

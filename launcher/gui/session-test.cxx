@@ -106,6 +106,17 @@ try
   }
 
   // Apply real staged downloads and an archive over a local HTTP fixture.
+  {
+    boost::asio::io_context io;
+    launcher::progress_coordinator progress (io, [] (auto) {});
+    launcher::run_request request; request.root = native (root);
+    request.sync.cancelled = std::make_shared<std::atomic_bool> (true);
+    std::exception_ptr error;
+    boost::asio::co_spawn (io, launcher::run_installation (io, request, progress),
+      [&] (std::exception_ptr ep, auto) {error = ep;});
+    io.run ();
+    require (error != nullptr && !QDir (root + "/cache").exists (), "cancelled operation created a cache or continued updating");
+  }
   const QByteArray payload ("local installation payload");
   mz_zip_archive zip {};
   require (mz_zip_writer_init_heap (&zip, 0, 0), "cannot create zip fixture");

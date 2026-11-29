@@ -3,7 +3,8 @@
 param(
     [string]$QtRoot = $env:QT_ROOT,
     [string]$BuildDirectory,
-    [string]$OutputRoot
+    [string]$OutputRoot,
+    [string]$Version = 'dev'
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
@@ -24,6 +25,7 @@ New-Item -ItemType Directory -Path $destination -Force | Out-Null
 
 # File.Copy follows build2's runtime symlinks, producing independent files.
 [IO.File]::Copy($executable, (Join-Path $destination $exeName))
+[IO.File]::Copy((Join-Path $BuildDirectory 'iw4x-launcher-bridge.exe'), (Join-Path $destination 'iw4x-launcher-bridge.exe'))
 [IO.File]::Copy((Join-Path $BuildDirectory 'launcher-maps.rcc'), (Join-Path $destination 'launcher-maps.rcc'))
 $privateRuntime = Join-Path $destination "$exeName.dlls"
 New-Item -ItemType Directory -Path $privateRuntime | Out-Null
@@ -36,6 +38,8 @@ if ($LASTEXITCODE -ne 0) { throw "Qt deployment failed. See $deploymentLog. The 
 [IO.File]::WriteAllText((Join-Path $destination 'qt.conf'), "[Paths]`nPrefix=.`nPlugins=.`nQmlImports=qml`n")
 Copy-Item -LiteralPath (Join-Path $projectRoot 'LICENSE.md') -Destination $destination
 Copy-Item -LiteralPath (Join-Path $projectRoot 'AUTHORS') -Destination $destination
+@{ version=$Version; repository='ThatBritishOne/launcher' } | ConvertTo-Json |
+    Set-Content -LiteralPath (Join-Path $destination 'gui-release.json') -Encoding UTF8
 Copy-Item -LiteralPath (Join-Path $projectRoot 'launcher/gui/PORTABLE-TESTING.md') -Destination $destination
 
 $licenses = Join-Path $destination 'licenses'

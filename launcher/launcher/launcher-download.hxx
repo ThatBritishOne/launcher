@@ -115,6 +115,7 @@ namespace launcher
 
     const manager_type&
     manager () const noexcept;
+    bool cancelled () const {return traits_.cancelled && traits_.cancelled->load ();}
 
   private:
     manager_type manager_;

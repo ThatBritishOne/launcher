@@ -27,7 +27,7 @@ ApplicationWindow {
     onClosing: (event) => {
         if (launcher.busy) {
             event.accepted = false
-            operationDialog.message = qsTr("Please let the current installation finish before closing. You can minimise the launcher while it works.")
+            operationDialog.message = launcher.canCancel ? qsTr("Cancel the operation on the Downloads page before closing, or minimise the launcher while it works.") : qsTr("Please let the current operation finish before closing. Launcher update downloads can be cancelled in Settings.")
             operationDialog.open()
         }
     }
@@ -49,6 +49,7 @@ ApplicationWindow {
             Image { source: "qrc:/artwork/icon.png"; Layout.preferredWidth: 22; Layout.preferredHeight: 22; fillMode: Image.PreserveAspectFit }
             Label { text: qsTr("IW4x Launcher"); color: Theme.muted; font.pixelSize: 12; leftPadding: 12 }
             Item { Layout.fillWidth: true }
+            ActionButton { visible: launcherUpdates.available; text: qsTr("Launcher update available"); implicitHeight: 28; font.pixelSize: 11; onClicked: window.page = 4 }
             Repeater {
                 model: [qsTr("Minimise"), qsTr("Maximise or restore"), qsTr("Close")]
                 delegate: Button {

@@ -4,6 +4,7 @@
 #pragma once
 
 #include <filesystem>
+#include <string>
 
 namespace launcher
 {
@@ -13,5 +14,5 @@ namespace launcher
   // log a failure and otherwise ignore it.
   //
   void
-  refresh_connect_protocol (const std::filesystem::path&) noexcept;
+  refresh_connect_protocol (const std::filesystem::path&, const std::string& url_option = {}) noexcept;
 }

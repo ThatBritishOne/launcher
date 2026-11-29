@@ -14,6 +14,9 @@
 #include <boost/beast.hpp>
 
 #include <optional>
+#include <atomic>
+#include <memory>
+#include <system_error>
 
 #include <launcher/http/http-request.hxx>
 #include <launcher/http/http-response.hxx>
@@ -41,6 +44,9 @@ namespace launcher
   //
   struct http_client_traits
   {
+    std::shared_ptr<std::atomic_bool> cancelled;
+    void check_cancelled () const
+    {if (cancelled && cancelled->load ()) throw std::system_error (std::make_error_code (std::errc::operation_canceled));}
     std::chrono::milliseconds connect_timeout {30000};
     std::chrono::milliseconds request_timeout {60000};
     std::uint8_t max_redirects    = 10;
