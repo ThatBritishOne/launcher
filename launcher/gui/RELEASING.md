@@ -1,8 +1,12 @@
 # Launcher downloads
 
 `.github/workflows/build-launcher.yml` builds the graphical launcher on Windows
-and Linux. Pushes to `main`, pull requests, and **Actions → Build launcher
+and Linux. Pushes to `main` or `feature/gui-launcher`, pull requests, and **Actions → Build launcher
 downloads → Run workflow** produce downloadable test artifacts.
+
+The manual Run workflow button becomes available once the workflow is on the
+repository's default branch. Until then, pushing to `feature/gui-launcher`
+starts a build automatically.
 
 Public downloads are release assets, so users can download an installer EXE or
 AppImage directly. GitHub wraps Actions artifacts in ZIP files; those are for

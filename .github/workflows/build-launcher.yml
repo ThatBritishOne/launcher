@@ -2,7 +2,7 @@ name: Build launcher downloads
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/gui-launcher]
     tags: ['gui-v*']
   pull_request:
   workflow_dispatch:
