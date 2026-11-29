@@ -7,23 +7,50 @@ import QtQuick.Layouts
 import "../theme"
 import "../components"
 ColumnLayout {
-    spacing: 16
+    id: settings
+    objectName: "settingsPage"
+    property int category: 0
+    spacing: 14
     Label { text: qsTr("Settings"); color: Theme.text; font.pixelSize: 28; font.weight: Font.DemiBold }
-    Label { text: qsTr("Your game, your way."); color: Theme.muted; font.pixelSize: 14 }
+    Label { text: qsTr("Make the launcher yours. Changes are saved automatically."); color: Theme.muted; font.pixelSize: 13; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+    RowLayout {
+        Layout.fillWidth: true
+        spacing: 8
+        Repeater {
+            model: [qsTr("Game"), qsTr("Launcher"), qsTr("Integrations"), qsTr("Advanced")]
+            ActionButton {
+                required property string modelData
+                required property int index
+                text: modelData
+                primary: settings.category === index
+                implicitHeight: 36
+                implicitWidth: Math.max(100, contentItem.implicitWidth + 28)
+                font.pixelSize: 13
+                Accessible.role: Accessible.PageTab
+                Accessible.name: modelData
+                Accessible.description: settings.category === index ? qsTr("Selected settings section") : qsTr("Open settings section")
+                onClicked: { settings.category = index; settingsScroll.contentItem.contentY = 0 }
+            }
+        }
+        Item { Layout.fillWidth: true }
+    }
     ScrollView {
+        id: settingsScroll
+        clip: true
         Layout.fillWidth: true; Layout.fillHeight: true
         contentWidth: availableWidth
         ColumnLayout {
             width: parent.width
             spacing: 16
             Card {
+                visible: settings.category === 0
                 Layout.fillWidth: true; implicitHeight: directoryLayout.implicitHeight + 40
                 ColumnLayout {
                     id: directoryLayout
                     anchors { left: parent.left; right: parent.right; top: parent.top; margins: 20 }
                     spacing: 12
                     Label { text: qsTr("Game installation"); color: Theme.text; font.pixelSize: 18; font.weight: Font.DemiBold }
-                    Label { text: qsTr("Select your Steam copy of Modern Warfare 2 (2009), containing iw4mp.exe."); color: Theme.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                    Label { text: qsTr("Choose your Modern Warfare 2 (2009) installation."); color: Theme.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                     RowLayout {
                         Layout.fillWidth: true; spacing: 12
                         Input { text: launcher.gameDirectory; readOnly: true; Layout.fillWidth: true; Layout.minimumWidth: 0; Accessible.name: qsTr("Game directory") }
@@ -37,14 +64,14 @@ ColumnLayout {
                         enabled: !launcher.busy; onActivated: launcher.useDetectedGame(currentIndex)
                         Accessible.name: qsTr("Detected game installations")
                     }
-                    Label { text: launcher.containsGame ? qsTr("iw4mp.exe found. Steam ownership has not been checked.") : qsTr("iw4mp.exe was not found in this directory."); color: launcher.containsGame ? Theme.accent : Theme.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                    Label { text: launcher.containsGame ? qsTr("Game files found.") : qsTr("Choose a folder containing iw4mp.exe."); color: launcher.containsGame ? Theme.accent : Theme.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                     RowLayout {
                         ActionButton { text: qsTr("Open directory"); implicitHeight: 32; font.pixelSize: 12; onClicked: launcher.openDirectory() }
-                        Label { text: qsTr("Settings are saved automatically."); color: Theme.muted; font.pixelSize: 12 }
                     }
                 }
             }
             Card {
+                visible: settings.category === 1
                 Layout.fillWidth: true; implicitHeight: updateLayout.implicitHeight + 40
                 ColumnLayout {
                     id: updateLayout
@@ -61,6 +88,7 @@ ColumnLayout {
                 }
             }
             Card {
+                visible: settings.category === 2
                 Layout.fillWidth: true; implicitHeight: integrationLayout.implicitHeight + 40
                 ColumnLayout {
                     id: integrationLayout
@@ -68,14 +96,17 @@ ColumnLayout {
                     spacing: 10
                     Label { text: qsTr("Steam and server links"); color: Theme.text; font.pixelSize: 18; font.weight: Font.DemiBold }
                     Label { text: qsTr("Open website server links in this launcher, or add both clients to your Steam library with their artwork."); color: Theme.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                    RowLayout {
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 8
                         ActionButton { text: qsTr("Use launcher for iw4x links"); enabled: !launcher.busy; onClicked: launcher.registerProtocol() }
                         ActionButton { text: qsTr("Add clients to Steam"); enabled: launcher.containsGame && !launcher.busy; onClicked: steamDialog.open() }
+                        ActionButton { text: qsTr("Use GUI for game-triggered updates"); visible: Qt.platform.os === "windows"; enabled: launcher.containsGame && !launcher.busy; onClicked: bridgeDialog.open() }
                     }
-                    ActionButton { text: qsTr("Use GUI for game-triggered updates"); visible: Qt.platform.os === "windows"; enabled: launcher.containsGame && !launcher.busy; onClicked: bridgeDialog.open() }
                 }
             }
             Card {
+                visible: settings.category === 1
                 Layout.fillWidth: true; implicitHeight: 82
                 RowLayout {
                     anchors.fill: parent; anchors.margins: 20
@@ -84,25 +115,43 @@ ColumnLayout {
                 }
             }
             Card {
+                visible: settings.category === 3
                 Layout.fillWidth: true; implicitHeight: catalogueSettings.implicitHeight + 40
                 ColumnLayout {
                     id: catalogueSettings
                     anchors { left: parent.left; right: parent.right; top: parent.top; margins: 20 }
                     spacing: 10
                     Label { text: qsTr("Mod catalogue"); color: Theme.text; font.pixelSize: 18; font.weight: Font.DemiBold }
-                    Label { text: qsTr("Raw HTTPS JSON URL from your mod repository. Catalogue changes appear without a launcher update."); color: Theme.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                    Label { text: qsTr("Choose the catalogue used to discover mods. New entries appear automatically."); color: Theme.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                     Input { text: launcher.modCatalogueUrl; placeholderText: qsTr("https://raw.githubusercontent.com/owner/iw4x-mod-catalogue/main/catalog.json"); Layout.fillWidth: true; font.pixelSize: 12; enabled: !launcher.busy && !launcher.modCatalogueLoading; onEditingFinished: launcher.modCatalogueUrl = text; Accessible.name: qsTr("Mod catalogue URL") }
                     Label { text: launcher.modCatalogueStatus; textFormat: Text.PlainText; color: Theme.muted; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                 }
             }
             Card {
+                visible: settings.category === 3
+                Layout.fillWidth: true; implicitHeight: advancedLayout.implicitHeight + 40
+                ColumnLayout {
+                    id: advancedLayout
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 20 }
+                    enabled: !launcher.busy
+                    spacing: 10
+                    Label { text: qsTr("Network and launch options"); color: Theme.text; font.pixelSize: 18; font.weight: Font.DemiBold }
+                    Label { text: qsTr("Game download proxy"); color: Theme.text; font.pixelSize: 13 }
+                    Input { text: launcher.proxy; placeholderText: qsTr("http://host:port or socks5://host:port"); Layout.fillWidth: true; implicitHeight: 36; font.pixelSize: 12; echoMode: TextInput.PasswordEchoOnEdit; onEditingFinished: launcher.proxy = text; Accessible.name: qsTr("Game downloads proxy") }
+                    Label { text: qsTr("Optional. Applies to game downloads."); color: Theme.muted; font.pixelSize: 12; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                    Label { text: qsTr("Launch arguments"); color: Theme.text; font.pixelSize: 13; Layout.topMargin: 6 }
+                    Input { text: launcher.launchArguments; placeholderText: qsTr("e.g. +set com_maxfps 144"); Layout.fillWidth: true; implicitHeight: 36; font.pixelSize: 12; onEditingFinished: launcher.launchArguments = text; Accessible.name: qsTr("Launch arguments") }
+                    Label { text: qsTr("Additional game commands. Quote arguments that contain spaces."); color: Theme.muted; font.pixelSize: 12; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                }
+            }
+            Card {
+                visible: settings.category === 0
                 Layout.fillWidth: true; implicitHeight: preferences.implicitHeight + 40
                 ColumnLayout {
                     id: preferences
                     anchors { left: parent.left; right: parent.right; top: parent.top; margins: 20 }
                     enabled: !launcher.busy; spacing: 12
-                    Label { text: qsTr("Client preferences"); color: Theme.text; font.pixelSize: 18; font.weight: Font.DemiBold }
-                    Input { text: launcher.proxy; placeholderText: qsTr("Game downloads proxy (optional): http://host:port or socks5://host:port"); Layout.fillWidth: true; implicitHeight: 36; font.pixelSize: 12; echoMode: TextInput.PasswordEchoOnEdit; onEditingFinished: launcher.proxy = text; Accessible.name: qsTr("Game downloads proxy") }
+                    Label { text: qsTr("Launch preferences"); color: Theme.text; font.pixelSize: 18; font.weight: Font.DemiBold }
                     RowLayout {
                         Layout.fillWidth: true
                         Label { text: qsTr("Preferred client"); color: Theme.muted; Layout.fillWidth: true }
@@ -110,7 +159,6 @@ ColumnLayout {
                         Label { text: qsTr("Downloads"); color: Theme.muted }
                         SpinBox { from: 1; to: 99; value: launcher.jobs; implicitHeight: 36; onValueModified: launcher.jobs = value; Accessible.name: qsTr("Parallel download limit") }
                     }
-                    Input { text: launcher.launchArguments; placeholderText: qsTr("Launch arguments (quote arguments containing spaces)"); Layout.fillWidth: true; implicitHeight: 36; font.pixelSize: 12; onEditingFinished: launcher.launchArguments = text; Accessible.name: qsTr("Launch arguments") }
                     CheckBox { text: qsTr("Check for updates before Play"); font.family: Theme.fontFamily; font.pixelSize: 12; checked: launcher.updateBeforePlay; onToggled: launcher.updateBeforePlay = checked }
                     CheckBox { text: qsTr("Include x86 prereleases"); font.family: Theme.fontFamily; font.pixelSize: 12; checked: launcher.prerelease; onToggled: launcher.prerelease = checked }
                     Label { text: qsTr("Update / repair always checks the selected client and its required files. Server Join uses x86."); color: Theme.muted; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
@@ -120,7 +168,7 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth: true
-        Label { text: qsTr("Launcher %1 · GPL-3.0-or-later").arg(launcherUpdates.version || qsTr("development")); color: Theme.muted; font.pixelSize: 11; Layout.fillWidth: true }
+        Label { text: (launcherUpdates.version ? qsTr("IW4x Launcher %1").arg(launcherUpdates.version) : qsTr("IW4x Launcher")) + " · GPL-3.0-or-later"; color: Theme.muted; font.pixelSize: 11; Layout.fillWidth: true }
         ActionButton { text: qsTr("View logs"); implicitHeight: 32; font.pixelSize: 12; onClicked: launcher.openLogs() }
     }
     FolderDialog { id: folder; title: qsTr("Locate Modern Warfare 2"); onAccepted: launcher.inspectDirectory(selectedFolder) }
