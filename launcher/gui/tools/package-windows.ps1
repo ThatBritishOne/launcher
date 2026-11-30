@@ -27,6 +27,8 @@ New-Item -ItemType Directory -Path $destination -Force | Out-Null
 [IO.File]::Copy($executable, (Join-Path $destination $exeName))
 [IO.File]::Copy((Join-Path $BuildDirectory 'iw4x-launcher-bridge.exe'), (Join-Path $destination 'iw4x-launcher-bridge.exe'))
 [IO.File]::Copy((Join-Path $BuildDirectory 'launcher-maps.rcc'), (Join-Path $destination 'launcher-maps.rcc'))
+python (Join-Path $PSScriptRoot 'package-backgrounds.py') (Join-Path $BuildDirectory 'launcher-maps.rcc') $destination (Join-Path $OutputRoot 'backgrounds') $Version windows
+if ($LASTEXITCODE -ne 0) { throw 'Optional background packaging failed.' }
 $privateRuntime = Join-Path $destination "$exeName.dlls"
 New-Item -ItemType Directory -Path $privateRuntime | Out-Null
 foreach ($file in Get-ChildItem -LiteralPath $runtime -File) {

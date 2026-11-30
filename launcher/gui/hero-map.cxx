@@ -4,9 +4,15 @@
 #include "hero-map.hxx"
 #include "hero-catalog.hxx"
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QCoreApplication>
+#include <QDir>
+#include <QStandardPaths>
+#include <QResource>
+#include <QRegularExpression>
 #include <QVector3D>
 #include <QtEndian>
 #include <algorithm>
@@ -37,6 +43,84 @@ namespace
     std::memcpy (&value, &bits, sizeof (value));
     return value;
   }
+}
+
+HeroMap::HeroMap (QObject* parent, QNetworkAccessManager* transport, QString assetDirectory, QString cacheDirectory)
+    : QObject (parent), transport_ (transport ? transport : &network_)
+{
+  const QString directory (assetDirectory.isEmpty () ? QCoreApplication::applicationDirPath () : assetDirectory);
+  pack_installed_ = QFile::exists (":/hero/maps/mp_highrise/scene.json") ||
+    QResource::registerResource (directory + "/launcher-maps.rcc");
+  QFile metadata (directory + "/background-pack.json");
+  if (metadata.open (QIODevice::ReadOnly) && metadata.size () < 4096)
+  {
+    const auto manifest (QJsonDocument::fromJson (metadata.readAll ()).object ());
+    pack_hash_ = manifest["sha256"].toString ();
+    pack_size_ = manifest["size"].toInteger ();
+    const QString version (manifest["version"].toString ());
+    const QString asset (manifest["asset"].toString ());
+    if (QRegularExpression ("^[0-9a-f]{64}$").match (pack_hash_).hasMatch () &&
+        QRegularExpression ("^[0-9]+\\.[0-9]+\\.[0-9]+$").match (version).hasMatch () &&
+        (asset == "IW4x-backgrounds-windows.rcc" || asset == "IW4x-backgrounds-linux.rcc") &&
+        pack_size_ > 0 && pack_size_ <= 512LL * 1024 * 1024)
+    {
+      pack_url_ = "https://github.com/ThatBritishOne/launcher/releases/download/gui-v" + version + "/" + asset;
+      pack_path_ = (cacheDirectory.isEmpty () ? QStandardPaths::writableLocation (QStandardPaths::AppLocalDataLocation) + "/backgrounds" : cacheDirectory) + "/" + pack_hash_ + ".rcc";
+      QFile cached (pack_path_);
+      if (!pack_installed_ && cached.open (QIODevice::ReadOnly) && cached.size () == pack_size_)
+      {
+        QCryptographicHash digest (QCryptographicHash::Sha256);
+        if (digest.addData (&cached) && QString::fromLatin1 (digest.result ().toHex ()) == pack_hash_)
+          pack_installed_ = QResource::registerResource (pack_path_);
+      }
+    }
+  }
+  status_ = pack_installed_ ? tr ("3D backgrounds installed. Available offline.") :
+    pack_url_.isEmpty () ? tr ("Static background enabled. Optional 3D downloads are available in published releases.") :
+    tr ("Optional 3D backgrounds: %1 MB. One download includes all maps.").arg ((pack_size_ + 1048575) / 1048576);
+}
+
+void HeroMap::downloadPack ()
+{
+  if (reply_ || pack_installed_ || pack_url_.isEmpty ()) return;
+  if (!QDir ().mkpath (QFileInfo (pack_path_).absolutePath ()))
+  {status_ = tr ("Cannot create the background download folder."); Q_EMIT packChanged (); return;}
+  output_ = std::make_unique<QSaveFile> (pack_path_);
+  if (!output_->open (QIODevice::WriteOnly))
+  {status_ = tr ("Cannot save the background download."); output_.reset (); Q_EMIT packChanged (); return;}
+  hash_.reset (); received_ = 0; progress_ = 0; cancelled_ = false;
+  QNetworkRequest request {QUrl (pack_url_)};
+  request.setTransferTimeout (60000);
+  request.setAttribute (QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+  reply_ = transport_->get (request);
+  status_ = tr ("Downloading optional 3D backgrounds…"); Q_EMIT packChanged ();
+  QObject::connect (reply_, &QNetworkReply::readyRead, this, [this]
+  {
+    const auto bytes (reply_->readAll ());
+    received_ += bytes.size ();
+    if (received_ > pack_size_ || output_->write (bytes) != bytes.size ()) {reply_->abort (); return;}
+    hash_.addData (bytes);
+    progress_ = double (received_) / pack_size_; Q_EMIT packChanged ();
+  });
+  QObject::connect (reply_, &QNetworkReply::finished, this, [this]
+  {
+    const bool verified (reply_->error () == QNetworkReply::NoError && received_ == pack_size_ &&
+      QString::fromLatin1 (hash_.result ().toHex ()) == pack_hash_);
+    const bool saved (verified && output_->commit ());
+    if (!saved) output_->cancelWriting ();
+    output_.reset (); reply_->deleteLater (); reply_ = nullptr;
+    pack_installed_ = saved && QResource::registerResource (pack_path_);
+    status_ = pack_installed_ ? tr ("3D backgrounds installed. Available offline.") :
+      cancelled_ ? tr ("Download cancelled. Static background enabled.") :
+      tr ("Background download failed or could not be verified. You can retry; the static background is still available.");
+    if (pack_installed_) {load (); Q_EMIT mapChanged ();}
+    Q_EMIT packChanged ();
+  });
+}
+
+void HeroMap::cancelDownload ()
+{
+  if (reply_) {cancelled_ = true; reply_->abort ();}
 }
 
 bool HeroMap::load ()
@@ -130,6 +214,8 @@ void HeroMap::setMapId (const QString& value)
 }
 QString HeroMap::fallbackSource () const
 {
+  const QString staticMap ("artwork/maps/" + map_id_ + ".jpg");
+  if (QFile::exists (":/" + staticMap)) return "qrc:/" + staticMap;
   return QFile::exists (":/hero/maps/" + map_id_ + "/fallback.jpg")
     ? assetBase () + "/fallback.jpg" : "qrc:/artwork/highrise-fallback.jpg";
 }

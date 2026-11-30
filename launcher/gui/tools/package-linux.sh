@@ -17,7 +17,7 @@ appdir="$output/IW4x-Launcher.AppDir"
 tools="$output/deployment-tools"
 mkdir -p "$tools" "$appdir/usr/bin" "$appdir/usr/share/applications" "$appdir/usr/share/icons/hicolor/256x256/apps" "$appdir/usr/share/doc/iw4x-launcher"
 install -m755 "$build/iw4x-launcher-gui" "$appdir/usr/bin/iw4x-launcher-gui"
-cp -L "$build/launcher-maps.rcc" "$appdir/usr/bin/launcher-maps.rcc"
+python3 "$project/launcher/gui/tools/package-backgrounds.py" "$build/launcher-maps.rcc" "$appdir/usr/bin" "$output/backgrounds" "$version" linux
 cp "$project/launcher/launcher/shortcut/artwork/x86-icon.png" "$appdir/usr/share/icons/hicolor/256x256/apps/iw4x-launcher.png"
 cp "$project/LICENSE.md" "$project/AUTHORS" "$appdir/usr/share/doc/iw4x-launcher/"
 if [[ -f /usr/share/doc/libssl-dev/copyright ]]; then

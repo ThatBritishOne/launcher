@@ -30,7 +30,7 @@ OutputDir={#OutputDir}
 OutputBaseFilename=IW4x-Launcher-windows-x64-setup
 SetupIconFile=launcher.ico
 UninstallDisplayIcon={app}\iw4x-launcher-gui.exe
-Compression=lzma2/fast
+Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 DisableProgramGroupPage=yes
@@ -43,7 +43,10 @@ LicenseFile={#PackageDir}\LICENSE.md
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Files]
-Source: "{#PackageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PackageDir}\*"; DestDir: "{app}"; Excludes: "launcher-maps.rcc"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[InstallDelete]
+Type: files; Name: "{app}\launcher-maps.rcc"
 
 [Icons]
 Name: "{group}\IW4x Launcher"; Filename: "{app}\iw4x-launcher-gui.exe"; WorkingDir: "{app}"; IconFilename: "{app}\iw4x-launcher-gui.exe"; AppUserModelID: "IW4x.Launcher"

@@ -1,5 +1,20 @@
 <RCC>
   <qresource prefix="/">
+    <file alias="artwork/maps/mp_afghan.jpg">resources/maps/mp_afghan/fallback.jpg</file>
+    <file alias="artwork/maps/mp_boneyard.jpg">resources/maps/mp_boneyard/fallback.jpg</file>
+    <file alias="artwork/maps/mp_brecourt.jpg">resources/maps/mp_brecourt/fallback.jpg</file>
+    <file alias="artwork/maps/mp_checkpoint.jpg">resources/maps/mp_checkpoint/fallback.jpg</file>
+    <file alias="artwork/maps/mp_derail.jpg">resources/maps/mp_derail/fallback.jpg</file>
+    <file alias="artwork/maps/mp_estate.jpg">resources/maps/mp_estate/fallback.jpg</file>
+    <file alias="artwork/maps/mp_favela.jpg">resources/maps/mp_favela/fallback.jpg</file>
+    <file alias="artwork/maps/mp_invasion.jpg">resources/maps/mp_invasion/fallback.jpg</file>
+    <file alias="artwork/maps/mp_nightshift.jpg">resources/maps/mp_nightshift/fallback.jpg</file>
+    <file alias="artwork/maps/mp_quarry.jpg">resources/maps/mp_quarry/fallback.jpg</file>
+    <file alias="artwork/maps/mp_rundown.jpg">resources/maps/mp_rundown/fallback.jpg</file>
+    <file alias="artwork/maps/mp_rust.jpg">resources/maps/mp_rust/fallback.jpg</file>
+    <file alias="artwork/maps/mp_subbase.jpg">resources/maps/mp_subbase/fallback.jpg</file>
+    <file alias="artwork/maps/mp_terminal.jpg">resources/maps/mp_terminal/fallback.jpg</file>
+    <file alias="artwork/maps/mp_underpass.jpg">resources/maps/mp_underpass/fallback.jpg</file>
     <file alias="artwork/highrise-fallback.jpg">resources/highrise-fallback.jpg</file>
     <file alias="artwork/launcher.ico">resources/launcher.ico</file>
     <file>qml/Main.qml</file>

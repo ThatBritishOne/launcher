@@ -72,6 +72,12 @@ jobs:
             ${{ runner.temp }}/portable/**/*.png
           if-no-files-found: ignore
           retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows-backgrounds
+          path: ${{ runner.temp }}/portable/backgrounds/*
+          if-no-files-found: error
+          retention-days: 14
       - name: Compile setup EXE
         run: |
           $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
@@ -153,7 +159,13 @@ jobs:
           "$RUNNER_TEMP/dist/IW4x-Launcher-x86_64.AppImage" --smoke-test --compact
           unset QT_QUICK_BACKEND
           export QT_QPA_PLATFORM=xcb QSG_RHI_BACKEND=opengl LIBGL_ALWAYS_SOFTWARE=1
-          xvfb-run -a "$RUNNER_TEMP/dist/IW4x-Launcher-x86_64.AppImage" --hero-smoke-test --compact
+          IW4X_GUI_BACKGROUND_PACK="$RUNNER_TEMP/dist/backgrounds/IW4x-backgrounds-linux.rcc" xvfb-run -a "$RUNNER_TEMP/dist/IW4x-Launcher-x86_64.AppImage" --hero-smoke-test --compact
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Linux-backgrounds
+          path: ${{ runner.temp }}/dist/backgrounds/*
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: Linux-AppImage
@@ -235,10 +247,18 @@ jobs:
         with:
           name: Linux-AppImage
           path: downloads
+      - uses: actions/download-artifact@v4
+        with:
+          name: Windows-backgrounds
+          path: downloads
+      - uses: actions/download-artifact@v4
+        with:
+          name: Linux-backgrounds
+          path: downloads
       - name: Create draft release with direct downloads
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           cp launcher/gui/MACOS-WINESKIN.md downloads/
-          gh release create "$RELEASE_TAG" --verify-tag --draft --title "IW4x Launcher ${RELEASE_TAG#gui-v}" --notes-file .github/release-notes.md downloads/*.exe downloads/*.AppImage downloads/*.sha256 downloads/MACOS-WINESKIN.md
+          gh release create "$RELEASE_TAG" --verify-tag --draft --title "IW4x Launcher ${RELEASE_TAG#gui-v}" --notes-file .github/release-notes.md downloads/*.exe downloads/*.AppImage downloads/*.rcc downloads/*.sha256 downloads/MACOS-WINESKIN.md

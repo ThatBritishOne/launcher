@@ -48,6 +48,10 @@ exe{integration-test}: test = true
 exe{integration-test}: install = false
 
 ./: exe{gui-update-test}
+./: exe{hero-map-test}
+exe{hero-map-test}: cxx{hero-map-test hero-map moc_hero-map}
+exe{hero-map-test}: test = true
+exe{hero-map-test}: install = false
 exe{gui-update-test}: cxx{gui-update-test gui-update moc_gui-update}
 exe{gui-update-test}: test = true
 exe{gui-update-test}: install = false
@@ -154,7 +158,7 @@ file{launcher-maps.rcc}: file{hero.qrc} $rcc resources/highrise/file{**} resourc
   $path($<[1]) --binary --name launcher_maps -o $path($>) $path($<[0])
 }}
 
-cxx{qrc_resources}: file{resources.qrc} $rcc resources/file{launcher.ico highrise-fallback.jpg} resources/weapon/file{**} qml/file{**} \
+cxx{qrc_resources}: file{resources.qrc} $rcc resources/file{launcher.ico highrise-fallback.jpg} resources/maps/file{**} resources/weapon/file{**} qml/file{**} \
   ../launcher/shortcut/artwork/file{x86-hero.png x86-logo.png x86-icon.png}
 {{
   diag rcc ($<[0]) -> $>

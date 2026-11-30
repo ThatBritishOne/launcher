@@ -14,7 +14,7 @@ their upstream MW2 provenance.
 
 The launcher renders through Qt Quick 3D, not a WebView. Its camera uses the
 website's visibility-limited 220-second path. Keep the camera within that path:
-the source bundle omits geometry not visible from it. All 16 website scenes are bundled. Only the selected map is decoded into memory; changing maps releases the previous geometry. Home and Settings share a saved selection using stable map identifiers.
+the source bundle omits geometry not visible from it. All 16 website scenes are available in the optional background pack. Only the selected map is decoded into memory; changing maps releases the previous geometry. Home and Settings share a saved selection using stable map identifiers.
 
 Textures in `highrise/tex-png/` are lossless PNG transcodes of the original WebP
 files. The installed Qt SDK does not include a WebP image-format plugin. PNG
@@ -45,3 +45,20 @@ capped at approximately 30 updates per second, pauses off Home, when inactive
 or when a backend operation is busy, and can be paused from the hero itself.
 Windows' client-area animation preference is respected. `--no-3d` forces the
 static map image on systems where a native 3D renderer is unwanted.
+
+## Optional background downloads
+
+Windows setup and Linux AppImage include static backgrounds for every map.
+The 3D resource pack is optional: Settings > Launcher > Download 3D backgrounds.
+One download includes all 16 maps. No background download runs automatically.
+Downloads stream into a temporary file, are checked against the exact packaged
+size and SHA-256, and are then cached per user for offline use. Cancelled or
+invalid downloads leave the static backgrounds available.
+
+Packaging writes `background-pack.json` beside the executable and publishes a
+separate platform-specific `.rcc` release asset. The manifest binds downloads
+to the matching stable `gui-vX.Y.Z` release; development builds do not request
+unpublished assets. Publish both background assets with the installer/AppImage.
+Windows' internal portable verification archive retains the pack to exercise
+native 3D rendering; the public setup EXE excludes it. Existing bundled packs
+are removed when Windows setup upgrades an older installation.

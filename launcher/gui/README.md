@@ -50,7 +50,7 @@ The title bar uses native move/resize operations, plus minimise, maximise,
 restore and close controls.
 
 Home offers all 16 website map scenes through native Qt Quick 3D, with a bounded hero,
-slow camera movement and a matching static fallback. Choose a favourite on Home or in Settings; it is saved automatically. Ship `launcher-maps.rcc` beside the GUI executable. Only the selected map is loaded into memory. See [scene provenance and regeneration](resources/HERO.md).
+slow camera movement and a matching static fallback. Choose a favourite on Home or in Settings; it is saved automatically. Published installers include static images; download the optional 3D pack in Settings > Launcher. Development builds can load `launcher-maps.rcc` beside the GUI executable. Only the selected map is loaded into memory. See [scene provenance and regeneration](resources/HERO.md).
 The 3D scene needs a QRhi graphics backend (for example Direct3D 11 on Windows).
 Qt's 2D software backend automatically uses the still image. `--no-3d` also
 selects the still image. Pause scene stops camera movement; hidden/inactive

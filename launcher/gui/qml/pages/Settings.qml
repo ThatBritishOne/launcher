@@ -115,6 +115,22 @@ ColumnLayout {
                 }
             }
             Card {
+                visible: settings.category === 1
+                Layout.fillWidth: true; implicitHeight: backgroundsLayout.implicitHeight + 40
+                ColumnLayout {
+                    id: backgroundsLayout
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 20 }
+                    spacing: 10
+                    Label { text: qsTr("Optional 3D backgrounds"); color: Theme.text; font.pixelSize: 18; font.weight: Font.DemiBold }
+                    Label { text: heroMap.packStatus; textFormat: Text.PlainText; color: Theme.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                    TransferProgress { visible: heroMap.downloading; Layout.fillWidth: true; value: heroMap.downloadProgress }
+                    RowLayout {
+                        ActionButton { text: qsTr("Download 3D backgrounds"); visible: !heroMap.packInstalled; enabled: heroMap.downloadAvailable && !heroMap.downloading; onClicked: heroMap.downloadPack() }
+                        ActionButton { text: qsTr("Cancel download"); visible: heroMap.downloading; onClicked: heroMap.cancelDownload() }
+                    }
+                }
+            }
+            Card {
                 visible: settings.category === 3
                 Layout.fillWidth: true; implicitHeight: catalogueSettings.implicitHeight + 40
                 ColumnLayout {

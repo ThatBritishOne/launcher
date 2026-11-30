@@ -115,7 +115,9 @@ int main (int argc, char* argv[])
   if (smoke) for (const auto& argument: app.arguments ())
     if (argument.startsWith ("--catalogue-url=")) controller.setModCatalogueUrl (argument.mid (16));
   ServerBrowser servers;
-  QResource::registerResource (QCoreApplication::applicationDirPath () + "/launcher-maps.rcc");
+  // CI can exercise optional 3D assets without embedding them in the installer.
+  if (smoke && qEnvironmentVariableIsSet ("IW4X_GUI_BACKGROUND_PACK"))
+    QResource::registerResource (qEnvironmentVariable ("IW4X_GUI_BACKGROUND_PACK"));
   if (smoke) for (const auto& argument: app.arguments ())
     if (argument.startsWith ("--hero-map=")) controller.setHomeMap (argument.mid (11));
   HeroMap heroMap;
