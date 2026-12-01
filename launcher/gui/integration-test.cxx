@@ -70,6 +70,16 @@ int main (int argc, char** argv)
       for (const auto& name: {asset, asset + ".sha256"}) assets.append (QJsonObject {{"name", name}, {"size", 123}, {"browser_download_url", "https://github.com/" + owner + "/releases/download/" + tag + '/' + name}});
       return QJsonObject {{"tag_name", tag}, {"draft", false}, {"prerelease", false}, {"assets", assets}};
     });
+    require (GuiUpdate::newer ("gui-v0.1.0-test.2", "0.1.0-test.1") &&
+      GuiUpdate::newer ("gui-v0.1.0-test.10", "0.1.0-test.2") &&
+      GuiUpdate::newer ("gui-v0.1.0", "0.1.0-test.10") &&
+      !GuiUpdate::newer ("gui-v0.1.0-test.1", "0.1.0"), "testing version ordering failed");
+    auto testing (release ("gui-v0.2.0-test.1")); testing["prerelease"] = true;
+    const auto testingData (QJsonDocument (QJsonArray {testing}).toJson ());
+    require (GuiUpdate::findRelease (testingData, "0.1.0", asset).isEmpty (), "stable build accepted a test release");
+    require (GuiUpdate::findRelease (testingData, "0.1.0-test.1", asset)["version"] == "0.2.0-test.1", "test build ignored a test release");
+    testing["draft"] = true;
+    require (GuiUpdate::findRelease (QJsonDocument (QJsonArray {testing}).toJson (), "0.1.0-test.1", asset).isEmpty (), "test build accepted a draft");
     auto draft (release ("gui-v9.0.0")); draft["draft"] = true;
     const QJsonArray releases {draft, release ("gui-v0.2.0"), release ("gui-v0.10.0"), release ("gui-v8.0.0", "attacker/launcher"), release ("v99.0.0")};
     const auto update (GuiUpdate::findRelease (QJsonDocument (releases).toJson (), "0.1.0", asset));

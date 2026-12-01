@@ -60,7 +60,7 @@ HeroMap::HeroMap (QObject* parent, QNetworkAccessManager* transport, QString ass
     const QString version (manifest["version"].toString ());
     const QString asset (manifest["asset"].toString ());
     if (QRegularExpression ("^[0-9a-f]{64}$").match (pack_hash_).hasMatch () &&
-        QRegularExpression ("^[0-9]+\\.[0-9]+\\.[0-9]+$").match (version).hasMatch () &&
+        QRegularExpression ("^[0-9]+\\.[0-9]+\\.[0-9]+(?:-test\\.[0-9]+)?$").match (version).hasMatch () &&
         (asset == "IW4x-backgrounds-windows.rcc" || asset == "IW4x-backgrounds-linux.rcc") &&
         pack_size_ > 0 && pack_size_ <= 512LL * 1024 * 1024)
     {

@@ -10,6 +10,7 @@
 #include <QRegularExpression>
 #include <QUuid>
 #include <stdexcept>
+#include <limits>
 
 namespace
 {
@@ -32,10 +33,14 @@ namespace
   QList<int> numbers (QString version)
   {
     version.remove (QRegularExpression ("^gui-v"));
-    static const QRegularExpression syntax ("^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$");
+    static const QRegularExpression syntax ("^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-test\\.(0|[1-9][0-9]*))?$");
     const auto match (syntax.match (version)); QList<int> result;
     if (!match.hasMatch ()) return result;
     for (int i (1); i <= 3; ++i) {bool ok; const int value (match.captured (i).toInt (&ok)); if (!ok) return {}; result << value;}
+    bool ok (true);
+    const int stage (match.captured (4).isEmpty () ? std::numeric_limits<int>::max () : match.captured (4).toInt (&ok));
+    if (!ok || stage == std::numeric_limits<int>::max () && !match.captured (4).isEmpty ()) return {};
+    result << stage;
     return result;
   }
 }
@@ -56,16 +61,16 @@ GuiUpdate::GuiUpdate (QObject* parent, QNetworkAccessManager* transport, QString
   if (metadata.open (QIODevice::ReadOnly) && metadata.size () < 4096)
   {
     const auto info (QJsonDocument::fromJson (metadata.readAll ()).object ());
-    if (info["repository"] == repository && numbers (info["version"].toString ()).size () == 3)
+    if (info["repository"] == repository && numbers (info["version"].toString ()).size () == 4)
       version_ = info["version"].toString ();
   }
-  status_ = version_.isEmpty () ? tr ("Development build. Launcher updates are available in packaged releases.") : tr ("Ready to check for launcher updates.");
+  status_ = version_.isEmpty () ? tr ("Development build. Launcher updates are available in packaged releases.") : version_.contains ("-test.") ? tr ("Testing channel: checks include published test releases.") : tr ("Ready to check for launcher updates.");
 }
 GuiUpdate::~GuiUpdate () {if (reply_) {reply_->disconnect (this); reply_->abort ();}}
 bool GuiUpdate::newer (QString candidate, QString current)
 {
   const auto a (numbers (candidate)), b (numbers (current));
-  return a.size () == 3 && b.size () == 3 && a > b;
+  return a.size () == 4 && b.size () == 4 && a > b;
 }
 QJsonObject GuiUpdate::findRelease (const QByteArray& data, const QString& current, const QString& assetName)
 {
@@ -76,7 +81,7 @@ QJsonObject GuiUpdate::findRelease (const QByteArray& data, const QString& curre
   for (const auto& value: document.array ())
   {
     const auto release (value.toObject ()); const auto tag (release["tag_name"].toString ());
-    if (release["draft"].toBool () || release["prerelease"].toBool () || !tag.startsWith ("gui-v") || !newer (tag, best)) continue;
+    if (release["draft"].toBool () || ((release["prerelease"].toBool () || tag.contains ("-test.")) && !current.contains ("-test.")) || !tag.startsWith ("gui-v") || !newer (tag, best)) continue;
     QJsonObject package, checksum;
     for (const auto& item: release["assets"].toArray ())
     {

@@ -261,4 +261,8 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           cp launcher/gui/MACOS-WINESKIN.md downloads/
-          gh release create "$RELEASE_TAG" --verify-tag --draft --title "IW4x Launcher ${RELEASE_TAG#gui-v}" --notes-file .github/release-notes.md downloads/*.exe downloads/*.AppImage downloads/*.rcc downloads/*.sha256 downloads/MACOS-WINESKIN.md
+          release_flags=(--draft)
+          if [[ $RELEASE_TAG =~ ^gui-v[0-9]+\.[0-9]+\.[0-9]+-test\.[0-9]+$ ]]; then
+            release_flags=(--prerelease --latest=false)
+          fi
+          gh release create "$RELEASE_TAG" --verify-tag "${release_flags[@]}" --title "IW4x Launcher ${RELEASE_TAG#gui-v}" --notes-file .github/release-notes.md downloads/*.exe downloads/*.AppImage downloads/*.rcc downloads/*.sha256 downloads/MACOS-WINESKIN.md

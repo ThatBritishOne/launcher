@@ -78,6 +78,11 @@ int main (int argc, char** argv)
     require (wait ([&] {return !maps.downloading ();}) && !QFile::exists (cache + "/" + hash + ".rcc"), "truncated resource pack was cached");
     maps.downloadPack (); maps.cancelDownload ();
     require (wait ([&] {return !maps.downloading ();}) && maps.packStatus ().contains ("cancelled"), "background cancellation failed");
+    write (directory.filePath ("background-pack.json"), QJsonDocument (QJsonObject {
+      {"version", "0.2.0-test.1"}, {"asset", asset}, {"sha256", hash}, {"size", payload.size ()}
+    }).toJson ());
+    HeroMap testing (nullptr, &network, directory.path (), cache);
+    require (testing.downloadAvailable (), "test release background downloads were disabled");
     write (directory.filePath ("background-pack.json"), "{}");
     HeroMap development (nullptr, &network, directory.path (), cache);
     const auto requests (network.requests.size ()); development.downloadPack ();

@@ -54,3 +54,19 @@ installer inside the compatibility environment documented in
 gameplay or a particular Mac configuration.
 
 The existing command-line release process remains separate from `gui-v*` tags.
+
+## Testing releases
+
+Tags `gui-vX.Y.Z-test.N` build and publish GitHub prereleases after every
+platform check passes. Stable `gui-vX.Y.Z` tags still produce draft releases.
+Only test builds consider published test releases for self-updates; stable
+builds ignore both prerelease flags and test-version tags. Test versions sort
+numerically, and a stable version follows all tests of the same version.
+Background manifests support the same test version, with size and SHA-256
+verification unchanged. Background assets are attached alongside installers.
+
+For a real update check, install a locally packaged `0.1.0-test.0` baseline,
+publish `gui-v0.1.0-test.1`, and use Settings > Launcher > Check for updates.
+Verify installation/restart, the displayed version, a 3D pack download, then
+restart offline and check the cached scene. Publishing a test tag is an
+explicit opt-in to public prerelease publication; it never marks it latest.
