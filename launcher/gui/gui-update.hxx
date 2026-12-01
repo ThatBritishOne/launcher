@@ -8,6 +8,7 @@
 #include <QTemporaryDir>
 #include <QCryptographicHash>
 #include <QJsonObject>
+#include <QDateTime>
 #include <functional>
 #include <memory>
 
@@ -55,4 +56,5 @@ private:
   bool busy_ = false;
   bool installing_ = false;
   double progress_ = 0;
+  QDateTime retry_after_;
 };

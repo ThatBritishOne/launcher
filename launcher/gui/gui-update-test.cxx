@@ -19,12 +19,18 @@ namespace
   {
     QByteArray data_; qint64 offset_ = 0;
   public:
-    Reply (const QNetworkRequest& request, QByteArray data, bool exists, QObject* parent)
+    Reply (const QNetworkRequest& request, QByteArray data, bool exists, QObject* parent, bool limited = false)
         : QNetworkReply (parent), data_ (std::move (data))
     {
       setRequest (request); setUrl (request.url ()); setOperation (QNetworkAccessManager::GetOperation);
       setAttribute (QNetworkRequest::HttpStatusCodeAttribute, exists ? 200 : 404);
       if (!exists) setError (ContentNotFoundError, "Missing fixture");
+      if (limited) {
+        setAttribute (QNetworkRequest::HttpStatusCodeAttribute, 403);
+        setRawHeader ("X-RateLimit-Remaining", "0");
+        setRawHeader ("X-RateLimit-Reset", QByteArray::number (QDateTime::currentSecsSinceEpoch () + 600));
+        setError (ContentAccessDenied, "Forbidden");
+      }
       open (QIODevice::ReadOnly | QIODevice::Unbuffered);
       QTimer::singleShot (0, this, [this] {if (!isFinished ()) {Q_EMIT readyRead (); if (!isFinished ()) {setFinished (true); Q_EMIT finished ();}}});
     }
@@ -37,12 +43,13 @@ namespace
   class Transport: public QNetworkAccessManager
   {
   public:
+    bool limited = false;
     QMap<QString, QByteArray> responses;
     QStringList requests;
     QNetworkReply* createRequest (Operation, const QNetworkRequest& request, QIODevice*) override
     {
       const auto url (request.url ().toString ()); requests << url;
-      return new Reply (request, responses.value (url), responses.contains (url), this);
+      return new Reply (request, responses.value (url), responses.contains (url), this, limited);
     }
   };
   bool wait (const std::function<bool ()>& done)
@@ -92,6 +99,12 @@ int main (int argc, char** argv)
     require (wait ([&] {return !updater.busy ();}) && gates == 1 && updater.status ().contains ("verification failed"), "truncated package reached the activation step");
     updater.check (); require (updater.busy (), "cancel fixture was not started"); updater.cancel ();
     require (wait ([&] {return !updater.busy ();}) && !updater.installing (), "update cancellation kept the GUI locked");
+    network.limited = true;
+    GuiUpdate limited (nullptr, &network, metadata); limited.check ();
+    require (wait ([&] {return !limited.busy ();}) && limited.status ().contains ("limit has been reached"), "rate limit response did not show a clear retry message");
+    const auto requestCount (network.requests.size ()); limited.check ();
+    require (network.requests.size () == requestCount && !limited.busy (), "rate limit cooldown sent another request");
+    network.limited = false;
     write (metadata, "{\"repository\":\"iw4x/launcher\",\"version\":\"1.1.9\"}");
     GuiUpdate wrong (nullptr, &network, metadata); const auto before (network.requests.size ()); wrong.check ();
     require (wrong.version ().isEmpty () && network.requests.size () == before, "CLI metadata triggered GUI update traffic");

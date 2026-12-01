@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "gui-update.hxx"
 #include <QCoreApplication>
+#include <QTimeZone>
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -112,14 +113,28 @@ void GuiUpdate::request (QUrl url, qint64 limit, std::function<void (QByteArray)
   connect (reply, &QNetworkReply::finished, this, [this, reply, limit, finish = std::move (finish)]
   {
     reply->deleteLater (); if (reply_ == reply) reply_ = nullptr;
+    const int status (reply->attribute (QNetworkRequest::HttpStatusCodeAttribute).toInt ());
+    if (status == 429 || (status == 403 && reply->rawHeader ("X-RateLimit-Remaining") == "0"))
+    {
+      const auto now (QDateTime::currentDateTimeUtc ());
+      bool ok (false);
+      const auto reset (reply->rawHeader ("X-RateLimit-Reset").toLongLong (&ok));
+      const qint64 delay (reply->rawHeader ("Retry-After").toLongLong ());
+      retry_after_ = ok ? QDateTime::fromSecsSinceEpoch (reset, QTimeZone::UTC) : now.addSecs (delay > 0 ? delay : 900);
+      if (retry_after_ < now.addSecs (60)) retry_after_ = now.addSecs (60);
+      if (retry_after_ > now.addDays (1)) retry_after_ = now.addDays (1);
+      fail (tr ("GitHub's update-check limit has been reached. Try again after %1. Your installed launcher is unchanged.").arg (retry_after_.toLocalTime ().toString ("HH:mm")));
+      return;
+    }
     if (reply->error () != QNetworkReply::NoError || reply->attribute (QNetworkRequest::HttpStatusCodeAttribute).toInt () != 200 || reply->bytesAvailable () > limit)
-    {fail (tr ("Launcher update check failed. Your installed launcher is unchanged. %1").arg (reply->errorString ())); return;}
+    {fail (tr ("Launcher update check failed. Your installed launcher is unchanged. %1").arg (status > 0 ? tr ("GitHub returned HTTP %1.").arg (status) : reply->errorString ())); return;}
     try {finish (reply->readAll ());} catch (const std::exception& e) {fail (QString::fromUtf8 (e.what ()));}
   });
 }
 void GuiUpdate::check ()
 {
   if (busy_ || version_.isEmpty ()) return;
+  if (retry_after_ > QDateTime::currentDateTimeUtc ()) {Q_EMIT changed (); return;}
   busy_ = true; asset_ = {}; progress_ = 0; status_ = tr ("Checking launcher releases…"); Q_EMIT changed ();
   request (QUrl ("https://api.github.com/repos/" + repository + "/releases?per_page=100"), 8 * 1024 * 1024, [this] (QByteArray data)
   {
