@@ -336,7 +336,7 @@ void LauncherController::start (bool launch, const QString& server)
   recordStatus (tr ("Preparing installation"));
   Q_EMIT stateChanged ();
   Q_EMIT operationStarted ();
-  worker_ = std::thread ([this, request = std::move (request)] () mutable
+  worker_ = std::thread ([this, server, request = std::move (request)] () mutable
   {
     QString failure;
     QStringList warnings;
@@ -384,11 +384,12 @@ void LauncherController::start (bool launch, const QString& server)
     catch (const std::exception& error) {failure = qt (launcher::to_utf8_system_message (error.what ()));}
     catch (...) {failure = tr ("An unexpected launcher error occurred. Check the launcher logs.");}
     const bool cancelled (request.sync.cancelled && request.sync.cancelled->load ());
-    QMetaObject::invokeMethod (this, [this, failure, warnings, cancelled, launch = request.launch]
+    QMetaObject::invokeMethod (this, [this, failure, warnings, cancelled, launch = request.launch, server]
     {
       if (worker_.joinable ()) worker_.join ();
       busy_ = false; transfers_.clear (); speed_.clear (); eta_.clear ();
       cancellation_.reset ();
+      if (!cancelled && failure.isEmpty () && launch && !server.isEmpty ()) Q_EMIT serverLaunched (server);
       error_ = cancelled ? QString () : failure; progress_ = cancelled ? 0 : failure.isEmpty () ? 1 : progress_;
       progress_text_.clear ();
       recordStatus (cancelled ? tr ("Operation cancelled. You can retry or play your installed copy offline.") : !failure.isEmpty () ? tr ("Operation failed") : launch ? tr ("Game launched") : tr ("Installation up to date"));
@@ -598,4 +599,44 @@ void LauncherController::configureCatalogMod (const QString& id)
   if (busy () || !contains_game_) return;
   try {camo_configurator_.open (directory_, mod_catalog::configurationPath (directory_, id, remote_catalog_.items ()));}
   catch (const std::exception& e) {Q_EMIT attentionNeeded (qt (e.what ()));}
+}
+
+QStringList LauncherController::modProfiles () const
+{
+  const auto profiles (settings_.value (modSettingsKey () + "Profiles").toMap ());
+  return profiles.keys ();
+}
+void LauncherController::saveModProfile (QString name)
+{
+  if (busy ()) return;
+  name = name.trimmed ();
+  if (name.isEmpty () || name.size () > 60 || std::any_of (name.begin (), name.end (), [] (QChar c) {return !c.isPrint ();}))
+  {Q_EMIT attentionNeeded (tr ("Choose a profile name of 1–60 characters.")); return;}
+  auto profiles (settings_.value (modSettingsKey () + "Profiles").toMap ());
+  if (profiles.contains (name)) {Q_EMIT attentionNeeded (tr ("That profile name already exists. Delete it first or choose a different name.")); return;}
+  if (profiles.size () >= 50) {Q_EMIT attentionNeeded (tr ("You can save up to 50 profiles.")); return;}
+  profiles[name] = QVariantMap {{"mod", active_mod_}, {"arguments", arguments_}};
+  settings_.setValue (modSettingsKey () + "Profiles", profiles); settings_.sync ();
+  mods_message_ = tr ("Profile saved: %1").arg (name); Q_EMIT modsChanged ();
+}
+void LauncherController::loadModProfile (const QString& name)
+{
+  if (busy ()) return;
+  const auto profiles (settings_.value (modSettingsKey () + "Profiles").toMap ());
+  if (!profiles.contains (name)) return;
+  const auto profile (profiles.value (name).toMap ());
+  const QString mod (profile.value ("mod").toString ());
+  refreshMods ();
+  bool found (mod.isEmpty ());
+  for (const auto& row: mods_) if (row.toMap ().value ("name").toString () == mod && row.toMap ().value ("kind") != "camo-library") found = true;
+  if (!found) {Q_EMIT attentionNeeded (tr ("This profile's mod is missing. Install it before applying the profile.")); return;}
+  setActiveMod (mod); setLaunchArguments (profile.value ("arguments").toString ());
+  mods_message_ = tr ("Profile applied: %1").arg (name); Q_EMIT modsChanged ();
+}
+void LauncherController::deleteModProfile (const QString& name)
+{
+  if (busy ()) return;
+  auto profiles (settings_.value (modSettingsKey () + "Profiles").toMap ());
+  profiles.remove (name); settings_.setValue (modSettingsKey () + "Profiles", profiles); settings_.sync ();
+  mods_message_ = tr ("Profile deleted: %1").arg (name); Q_EMIT modsChanged ();
 }

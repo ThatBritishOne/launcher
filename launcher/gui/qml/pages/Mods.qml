@@ -39,6 +39,18 @@ ColumnLayout {
             ActionButton { text: qsTr("Disable mod"); enabled: launcher.activeMod !== "" && !launcher.busy; onClicked: launcher.activeMod = "" }
         }
     }
+    ColumnLayout {
+        Layout.fillWidth: true; spacing: 6
+        Label { text: qsTr("Mod profiles"); color: Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold }
+        Label { text: qsTr("Save your enabled mod and launch arguments for this game folder. Camo selections are managed separately."); color: Theme.muted; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+        RowLayout {
+            Layout.fillWidth: true; spacing: 8
+            SelectInput { id: profiles; model: launcher.modProfiles; Layout.fillWidth: true; Layout.minimumWidth: 0; Accessible.name: qsTr("Saved mod profile") }
+            ActionButton { text: qsTr("Apply"); implicitHeight: 36; enabled: profiles.currentIndex >= 0 && !launcher.busy; onClicked: launcher.loadModProfile(profiles.currentText) }
+            ActionButton { text: qsTr("Save new..."); implicitHeight: 36; enabled: !launcher.busy; onClicked: profileDialog.open() }
+            ActionButton { text: qsTr("Delete"); implicitHeight: 36; enabled: profiles.currentIndex >= 0 && !launcher.busy; onClicked: launcher.deleteModProfile(profiles.currentText) }
+        }
+    }
     RowLayout {
         Layout.fillWidth: true; spacing: 8
         ActionButton { text: qsTr("Installed (%1)").arg(launcher.mods.length); primary: !page.catalogue; implicitHeight: 34; font.pixelSize: 12; onClicked: page.catalogue = false }
@@ -161,5 +173,13 @@ ColumnLayout {
             Label { Layout.fillWidth: true; text: qsTr("Close the game before uninstalling. Removing a camo pack also restores its applied textures. Modified files will be kept."); color: Theme.text; wrapMode: Text.WordWrap }
         }
         onAccepted: launcher.uninstallCatalogMod(page.removalId)
+    }
+    Dialog {
+        id: profileDialog; parent: Overlay.overlay; anchors.centerIn: parent
+        title: qsTr("Save mod profile"); modal: true; width: Math.min(400, parent.width - 40)
+        standardButtons: Dialog.Save | Dialog.Cancel
+        onOpened: { profileName.text = ""; profileName.forceActiveFocus() }
+        contentItem: Input { id: profileName; placeholderText: qsTr("Profile name"); maximumLength: 60; Accessible.name: qsTr("Mod profile name") }
+        onAccepted: launcher.saveModProfile(profileName.text)
     }
 }

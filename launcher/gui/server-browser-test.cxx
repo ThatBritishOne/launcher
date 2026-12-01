@@ -6,6 +6,10 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTimer>
+#include <QTemporaryDir>
+#include <QSettings>
+#include <QFile>
+#include <QDir>
 #include <iostream>
 #include <stdexcept>
 
@@ -34,6 +38,9 @@ int main (int argc, char* argv[])
 try
 {
   QCoreApplication app (argc, argv);
+  QTemporaryDir settings; require (settings.isValid (), "cannot isolate saved servers");
+  QSettings::setDefaultFormat (QSettings::IniFormat);
+  QSettings::setPath (QSettings::IniFormat, QSettings::UserScope, settings.path ());
   QTcpServer http;
   require (http.listen (QHostAddress::LocalHost), "could not start fixture server");
   QByteArray body (R"({"servers":[
@@ -91,10 +98,45 @@ try
   status = "503 Service Unavailable";
   refresh (browser);
   require (!browser.error ().isEmpty () && browser.total () == 3, "HTTP error lost previous list");
+  browser.filter ("", "", false);
+  browser.toggleFavourite ("127.0.0.1:28960");
+  browser.recordRecent ("127.0.0.1:28960");
+  browser.recordRecent ("example.org:28962");
+  browser.recordRecent ("127.0.0.1:28960");
+  browser.setCollection (2);
+  require (browser.servers ().size () == 2 && browser.servers ().first ().toMap ().value ("address") == "127.0.0.1:28960", "recent deduplication or ordering failed");
+  int friendJoins (0);
+  QObject::connect (&browser, &ServerBrowser::joinRequested, [&] (QString) {++friendJoins;});
+  require (browser.joinFriend ("iw4x://friend.example:28960/") && browser.joinFriend ("[::1]:28960") && friendJoins == 2, "friend address parsing failed");
+  for (const auto& unsafe: {"host:0", "host:65536", "host:28960;quit", "iw4x://host:28960?args=quit", "user@host:28960"})
+    require (!browser.joinFriend (unsafe), "unsafe friend address accepted");
+  browser.setCollection (0);
   status = "200 OK";
   body = "{\"servers\":[]}";
   refresh (browser);
   require (browser.error ().isEmpty () && browser.total () == 0 && browser.servers ().isEmpty (), "empty list did not replace stale data");
+  browser.setCollection (1);
+  require (browser.servers ().size () == 1 && browser.servers ().first ().toMap ().value ("mode") == "Not listed", "offline favourite was lost");
+  ServerBrowser restored;
+  restored.setCollection (1); require (restored.servers ().size () == 1, "favourites were not persisted");
+  restored.setCollection (2); require (restored.servers ().size () == 2, "recents were not persisted");
+  restored.clearRecent (); require (restored.servers ().isEmpty (), "recent list did not clear");
+  const QString game (settings.filePath ("game"));
+  require (QDir ().mkpath (game + "/players"), "cannot create client favourites fixture");
+  const QString favouriteFile (game + "/players/favourites.json");
+  QFile source (favouriteFile);
+  const QByteArray clientData (R"(["127.0.0.1:28960","FRIEND.example:28960","friend.example:28960","[::1]:28960","bad:0","host:28960;quit",42])");
+  require (source.open (QIODevice::WriteOnly) && source.write (clientData) == clientData.size (), "cannot write client favourites fixture"); source.close ();
+  browser.importGameFavourites (game);
+  require (browser.servers ().size () == 3 && friendJoins == 2, "favourites import lost entries, failed deduplication or launched a join");
+  require (source.open (QIODevice::ReadOnly) && source.readAll () == clientData, "import modified the client's favourites"); source.close ();
+  browser.importGameFavourites (game);
+  require (browser.servers ().size () == 3, "repeated import duplicated favourites");
+  require (source.open (QIODevice::WriteOnly) && source.write ("{") == 1, "cannot write malformed fixture"); source.close ();
+  browser.importGameFavourites (game);
+  require (browser.servers ().size () == 3 && browser.importStatus ().contains ("not valid"), "malformed client data damaged launcher favourites");
+  browser.importGameFavourites (settings.filePath ("missing"));
+  require (browser.servers ().size () == 3, "missing client favourites damaged the saved list");
   std::cout << "Server browser checks passed\n";
 }
 catch (const std::exception& error)

@@ -24,6 +24,7 @@ class LauncherController: public QObject
   Q_PROPERTY(QVariantList mods READ mods NOTIFY modsChanged)
   Q_PROPERTY(QString activeModName READ activeModName NOTIFY modsChanged)
   Q_PROPERTY(QString activeMod READ activeMod WRITE setActiveMod NOTIFY modsChanged)
+  Q_PROPERTY(QStringList modProfiles READ modProfiles NOTIFY modsChanged)
   Q_PROPERTY(QString modsMessage READ modsMessage NOTIFY modsChanged)
   Q_PROPERTY(QString homeMap READ homeMap WRITE setHomeMap NOTIFY homeMapChanged)
   Q_PROPERTY(QStringList homeMapIds READ homeMapIds CONSTANT)
@@ -70,6 +71,10 @@ public:
   QVariantList mods () const {return mods_;}
   QString activeModName () const;
   QString activeMod () const {return active_mod_;}
+  QStringList modProfiles () const;
+  Q_INVOKABLE void saveModProfile (QString name);
+  Q_INVOKABLE void loadModProfile (const QString& name);
+  Q_INVOKABLE void deleteModProfile (const QString& name);
   QString modsMessage () const {return mods_message_;}
   void setActiveMod (const QString&);
   Q_INVOKABLE void refreshMods ();
@@ -132,6 +137,7 @@ Q_SIGNALS:
   void stateChanged ();
   void operationStarted ();
   void attentionNeeded (QString message);
+  void serverLaunched (QString address);
 private:
   void beginCatalogInstall (const QString&, bool updating);
   void recoverModUpdates ();

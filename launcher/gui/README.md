@@ -349,3 +349,29 @@ It verifies the SHA-256, extracts into a fresh path containing spaces, removes
 development paths from the environment, audits loaded Qt/backend DLL locations,
 renders native 3D and the Windows software fallback, and checks the shortcut
 icon and taskbar identity. It leaves the extracted copy and logs for review.
+
+### Saved servers and mod profiles
+
+The server browser has All servers, Favourites and Recent views. Use the star
+beside a server to save it. Saved servers remain available if they disappear
+from the master list; their status is shown as Not listed. Recent keeps the
+last 30 distinct server addresses, newest first, after the launcher successfully
+starts the game for a server join. It does not claim that the game connected.
+Clear recent removes that history without removing favourites.
+
+Join a friend accepts a shared host:port address or an iw4x:// link. Ask the
+friend to use Copy on their server row. No friend account or presence service
+is required. Addresses are validated before launch.
+
+Mods has named profiles scoped to the selected game directory. Save new stores
+the enabled full-mod folder (or mods disabled) and launch arguments. Apply
+restores them for the next Play. A profile whose mod is no longer installed is
+rejected with a message. Camo selections continue to use the separate camo
+configuration/presets; a profile does not change or reinstall those files.
+
+Client favourites can be imported from the selected game's
+`players/favourites.json` using Servers > Favourites > Import game favourites.
+Import merges valid addresses into the launcher list, deduplicates them and
+keeps the client's file unchanged. It is an explicit import, so removing a
+launcher favourite does not immediately re-add it. Recent remains launcher
+join history; browsing/discovery cache entries are not treated as played servers.

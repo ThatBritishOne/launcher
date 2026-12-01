@@ -121,6 +121,7 @@ int main (int argc, char* argv[])
   if (smoke) for (const auto& argument: app.arguments ())
     if (argument.startsWith ("--hero-map=")) controller.setHomeMap (argument.mid (11));
   HeroMap heroMap;
+  QObject::connect (&controller, &LauncherController::serverLaunched, &servers, &ServerBrowser::recordRecent);
   heroMap.setMapId (controller.homeMap ());
   QObject::connect (&controller, &LauncherController::homeMapChanged, &heroMap, [&] {heroMap.setMapId (controller.homeMap ());});
   QObject::connect (&servers, &ServerBrowser::joinRequested, &controller, &LauncherController::joinServer);

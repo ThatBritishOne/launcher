@@ -9,12 +9,27 @@
 #include <QJsonObject>
 #include <QNetworkReply>
 #include <QRegularExpression>
+#include <QFile>
+#include <QDir>
+#include <QFileInfo>
 #include <algorithm>
 #include <cmath>
 
 namespace
 {
   constexpr qint64 max_response = 4 * 1024 * 1024;
+
+  QString serverAddress (QString address)
+  {
+    address = address.trimmed ();
+    if (address.startsWith ("iw4x://", Qt::CaseInsensitive)) address = address.mid (7);
+    if (address.endsWith ('/')) address.chop (1);
+    static const QRegularExpression safe ("^(?:[A-Za-z0-9_.-]+|\\[[A-Fa-f0-9:.]+\\]):[0-9]{1,5}$");
+    const QUrl url ("iw4x://" + address, QUrl::StrictMode);
+    if (!safe.match (address).hasMatch () || !url.isValid () || url.host ().isEmpty () || url.port () < 1 || url.port () > 65535) return {};
+    const QString host (url.host ().toLower ());
+    return (host.contains (':') ? "[" + host + "]" : host) + ":" + QString::number (url.port ());
+  }
 
   QString clean (QString text)
   {
@@ -74,7 +89,12 @@ namespace
 }
 
 ServerBrowser::ServerBrowser (QObject* parent, QUrl endpoint)
-    : QObject (parent), endpoint_ (std::move (endpoint)) {}
+    : QObject (parent), endpoint_ (std::move (endpoint))
+{
+  favourites_ = settings_.value ("servers/favourites").toList ();
+  recent_ = settings_.value ("servers/recent").toList ();
+  rebuild ();
+}
 
 void ServerBrowser::refresh ()
 {
@@ -159,9 +179,12 @@ void ServerBrowser::sort (int column)
 void ServerBrowser::rebuild ()
 {
   visible_.clear ();
-  for (const auto& item: all_)
+  const auto source (collection_ == 1 ? favourites_ : collection_ == 2 ? recent_ : all_);
+  for (const auto& item: source)
   {
-    const auto row (item.toMap ());
+    auto row (savedRow (item.toMap ().value ("address").toString ()));
+    row["favourite"] = std::any_of (favourites_.begin (), favourites_.end (), [&] (const QVariant& entry)
+      {return entry.toMap ().value ("address") == row.value ("address");});
     if ((occupied_ && row.value ("players").toInt () == 0) ||
         (!mode_.isEmpty () && row.value ("mode").toString () != mode_))
       continue;
@@ -170,8 +193,9 @@ void ServerBrowser::rebuild ()
       fields.append (row.value (key).toString ());
     if (!query_.isEmpty () && !fields.join (' ').contains (query_, Qt::CaseInsensitive))
       continue;
-    visible_.append (item);
+    visible_.append (row);
   }
+  if (collection_ == 2) return; // Most recently launched first.
   std::sort (visible_.begin (), visible_.end (), [this] (const QVariant& a, const QVariant& b)
   {
     const auto x (a.toMap ()), y (b.toMap ());
@@ -192,9 +216,49 @@ void ServerBrowser::rebuild ()
 
 bool ServerBrowser::known (const QString& address) const
 {
-  return std::any_of (all_.begin (), all_.end (), [&address] (const QVariant& row)
-  {return row.toMap ().value ("address").toString () == address;});
+  for (const auto& list: {all_, favourites_, recent_})
+    for (const auto& row: list) if (row.toMap ().value ("address").toString () == address) return true;
+  return false;
 }
+
+QVariantMap ServerBrowser::savedRow (const QString& address) const
+{
+  for (const auto& row: all_) if (row.toMap ().value ("address").toString () == address) return row.toMap ();
+  for (const auto& list: {favourites_, recent_})
+    for (const auto& row: list) if (row.toMap ().value ("address").toString () == address)
+    {auto value (row.toMap ()); value["mode"] = tr ("Not listed"); value["players"] = 0; value["bots"] = 0; return value;}
+  return {{"address", address}, {"name", address}, {"map", "—"}, {"mode", tr ("Not listed")}, {"players", 0}, {"capacity", 0}, {"bots", 0}};
+}
+void ServerBrowser::saveCollections ()
+{
+  settings_.setValue ("servers/favourites", favourites_); settings_.setValue ("servers/recent", recent_); settings_.sync ();
+  rebuild (); Q_EMIT changed ();
+}
+
+void ServerBrowser::setCollection (int value)
+{if (value < 0 || value > 2) return; collection_ = value; rebuild (); Q_EMIT changed ();}
+void ServerBrowser::toggleFavourite (const QString& address)
+{
+  if (!known (address)) return;
+  for (qsizetype i (0); i < favourites_.size (); ++i)
+    if (favourites_[i].toMap ().value ("address").toString () == address) {favourites_.removeAt (i); saveCollections (); return;}
+  if (favourites_.size () >= 200) return;
+  favourites_.append (savedRow (address)); saveCollections ();
+}
+bool ServerBrowser::joinFriend (QString address)
+{
+  address = serverAddress (address);
+  if (address.isEmpty ()) return false;
+  Q_EMIT joinRequested (address); return true;
+}
+void ServerBrowser::recordRecent (const QString& address)
+{
+  const auto row (savedRow (address));
+  for (qsizetype i (recent_.size ()); i > 0; --i)
+    if (recent_[i - 1].toMap ().value ("address").toString () == address) recent_.removeAt (i - 1);
+  recent_.prepend (row); while (recent_.size () > 30) recent_.removeLast (); saveCollections ();
+}
+void ServerBrowser::clearRecent () {recent_.clear (); saveCollections ();}
 
 void ServerBrowser::join (const QString& address)
 {
@@ -206,4 +270,34 @@ void ServerBrowser::copyAddress (const QString& address)
 {
   if (known (address))
     QGuiApplication::clipboard ()->setText (address);
+}
+
+void ServerBrowser::importGameFavourites (const QString& gameDirectory)
+{
+  const QFileInfo root (gameDirectory);
+  const QFileInfo players (QDir (gameDirectory).filePath ("players"));
+  const QFileInfo source (QDir (players.absoluteFilePath ()).filePath ("favourites.json"));
+  QFile file (source.absoluteFilePath ());
+  if (gameDirectory.isEmpty () || !root.isDir () || players.isSymLink () || source.isSymLink () ||
+      !source.isFile () || !file.open (QIODevice::ReadOnly))
+  {import_status_ = tr ("No readable players/favourites.json found in the selected game folder."); Q_EMIT changed (); return;}
+  if (file.size () > 1024 * 1024)
+  {import_status_ = tr ("The game's favourites file is too large to import."); Q_EMIT changed (); return;}
+  QJsonParseError error;
+  const auto document (QJsonDocument::fromJson (file.readAll (), &error));
+  if (error.error != QJsonParseError::NoError || !document.isArray ())
+  {import_status_ = tr ("The game's favourites file is not valid. Close the game and try again."); Q_EMIT changed (); return;}
+  int added (0), ignored (0);
+  for (const auto& entry: document.array ())
+  {
+    const QString address (entry.isString () ? serverAddress (entry.toString ()) : QString ());
+    if (address.isEmpty ()) {++ignored; continue;}
+    const bool exists (std::any_of (favourites_.begin (), favourites_.end (), [&] (const QVariant& value)
+      {return serverAddress (value.toMap ().value ("address").toString ()) == address;}));
+    if (exists) continue;
+    if (favourites_.size () >= 200) {++ignored; continue;}
+    favourites_.append (savedRow (address)); ++added;
+  }
+  import_status_ = tr ("Imported %1 favourites. %2 invalid or excess entries skipped. The game's file was kept unchanged.").arg (added).arg (ignored);
+  saveCollections ();
 }

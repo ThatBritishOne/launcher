@@ -370,6 +370,15 @@ try
   require (waitFor ([&] {return !controller.modCatalogueLoading ();}), "Update catalogue refresh timed out");
   controller.updateCatalogMod ("remote-fixture");
   require (controller.busy () && waitFor ([&] {return !controller.busy ();}) && read (root + "/mods/remote_fixture/fixture.txt") == modPayload && controller.activeMod () == "remote_fixture", "Controller update failed or lost the enabled selection");
+  controller.setLaunchArguments ("+set com_maxfps 144");
+  controller.saveModProfile ("Fixture setup");
+  controller.setActiveMod (""); controller.setLaunchArguments ("");
+  controller.loadModProfile ("Fixture setup");
+  require (controller.activeMod () == "remote_fixture" && controller.launchArguments () == "+set com_maxfps 144", "mod profile did not restore the selection and arguments");
+  {LauncherController restored; require (restored.modProfiles ().contains ("Fixture setup"), "mod profiles did not persist");}
+  controller.deleteModProfile ("Fixture setup");
+  require (!controller.modProfiles ().contains ("Fixture setup"), "mod profile deletion failed");
+  controller.setLaunchArguments ("");
   const QString recoveryBackup (root + "/mods/.launcher-backup-remote_fixture-restart");
   require (QDir ().rename (root + "/mods/remote_fixture", recoveryBackup), "cannot stage controller recovery fixture");
   write (root + "/mods/.launcher-update-remote_fixture.json", QJsonDocument (QJsonObject {{"schema", 1}, {"folder", "remote_fixture"}, {"backup", ".launcher-backup-remote_fixture-restart"}, {"stage", ".launcher-stage-restart"}}).toJson ());
